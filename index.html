@@ -361,6 +361,39 @@
       </div>
     </dialog>
 
+    <dialog id="sudo-dialog" class="modal sudo-modal">
+      <form id="sudo-form" autocomplete="off">
+        <div class="modal-head">
+          <h2>sudo パスワードが必要です</h2>
+          <button type="button" id="sudo-close-x" class="modal-close" aria-label="閉じる">×</button>
+        </div>
+        <div class="modal-body">
+          <p class="sudo-lead">
+            sudo の認証に失敗しました。パスワードを入力すると、同じ内容で再実行します。
+          </p>
+          <div class="field">
+            <label for="sudo-password">sudo パスワード</label>
+            <input
+              type="password"
+              id="sudo-password"
+              class="password-input sudo-input"
+              autocomplete="off"
+              data-1p-ignore
+              data-lpignore="true"
+              data-bwignore
+              placeholder="パスワード"
+            />
+          </div>
+          <p id="sudo-error" class="form-error" hidden></p>
+          <p class="hint">パスワードは実行時だけ一時ファイルに保存し、終了時に削除します。履歴には残りません。</p>
+        </div>
+        <div class="modal-foot">
+          <button type="button" id="sudo-cancel-btn" class="btn secondary">キャンセル</button>
+          <button type="submit" id="sudo-retry-btn" class="btn primary">パスワードで再実行</button>
+        </div>
+      </form>
+    </dialog>
+
     <div id="toast" class="toast" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

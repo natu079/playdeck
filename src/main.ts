@@ -216,6 +216,13 @@ const els = {
   updateStep: byId('update-step'),
   updateBadge: byId('update-badge'),
   updateLog: byId('update-log'),
+
+  sudoDialog: byId<HTMLDialogElement>('sudo-dialog'),
+  sudoForm: byId<HTMLFormElement>('sudo-form'),
+  sudoCloseX: byId<HTMLButtonElement>('sudo-close-x'),
+  sudoCancelBtn: byId<HTMLButtonElement>('sudo-cancel-btn'),
+  sudoPassword: byId<HTMLInputElement>('sudo-password'),
+  sudoError: byId('sudo-error'),
 };
 
 const hostSshFields = Array.from(document.querySelectorAll<HTMLElement>('#host-form .ssh-only'));
@@ -1439,9 +1446,54 @@ function openModuleDialog(): void {
   els.moduleSearch.focus();
 }
 
-async function runPlaybook(kind: 'syntax' | 'check' | 'apply'): Promise<void> {
+const BECOME_PASSWORD_PATTERNS = [
+  /interactive authentication is required/i,
+  /a password is required/i,
+  /missing sudo password/i,
+  /no tty present and no askpass program specified/i,
+  /incorrect (?:sudo |become )?password/i,
+  /sorry, try again/i,
+  /3 incorrect password attempts/i,
+  /a terminal is required to read the password/i,
+  /sudo:.*(?:password|tty)/i,
+];
+
+let sudoPromptKind: 'check' | 'apply' | null = null;
+
+function requiresBecomePassword(logText: string): boolean {
+  return BECOME_PASSWORD_PATTERNS.some((pattern) => pattern.test(logText));
+}
+
+function showSudoError(message: string): void {
+  els.sudoError.textContent = message;
+  els.sudoError.hidden = false;
+}
+
+function hideSudoError(): void {
+  els.sudoError.hidden = true;
+  els.sudoError.textContent = '';
+}
+
+function openSudoPrompt(kind: 'check' | 'apply'): void {
+  sudoPromptKind = kind;
+  hideSudoError();
+  els.sudoPassword.value = '';
+  els.sudoDialog.showModal();
+}
+
+function closeSudoPrompt(): void {
+  sudoPromptKind = null;
+  els.sudoPassword.value = '';
+  hideSudoError();
+  if (els.sudoDialog.open) els.sudoDialog.close();
+}
+
+async function runPlaybook(
+  kind: 'syntax' | 'check' | 'apply',
+  options: { skipConfirm?: boolean } = {},
+): Promise<void> {
   if (runRunning || !activePlaybook) return;
-  if (kind === 'apply') {
+  if (kind === 'apply' && !options.skipConfirm) {
     const confirmed = window.confirm(
       `Playbook「${activePlaybook.name}」を実行します。\n対象: ${els.runTargetLabel.textContent}\nよろしいですか？`,
     );
@@ -1489,6 +1541,9 @@ async function runPlaybook(kind: 'syntax' | 'check' | 'apply'): Promise<void> {
         els.runCancelBtn.hidden = true;
         updateRunButtons();
         void loadHistory();
+        if (info.status === 'failed' && kind !== 'syntax' && requiresBecomePassword(runLogText)) {
+          openSudoPrompt(kind);
+        }
       },
       onError: () => {
         if (runToken !== token) return;
@@ -1830,6 +1885,29 @@ function bindEvents(): void {
     void loadUpdateStatus();
   });
   els.updateApplyBtn.addEventListener('click', () => void startWebUpdate());
+
+  els.sudoForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const password = els.sudoPassword.value;
+    if (password === '') {
+      showSudoError('パスワードを入力してください');
+      return;
+    }
+    const kind = sudoPromptKind;
+    els.runPassword.value = password;
+    closeSudoPrompt();
+    if (kind) void runPlaybook(kind, { skipConfirm: true });
+  });
+  els.sudoCancelBtn.addEventListener('click', () => closeSudoPrompt());
+  els.sudoCloseX.addEventListener('click', () => closeSudoPrompt());
+  els.sudoDialog.addEventListener('click', (event) => {
+    if (event.target === els.sudoDialog) closeSudoPrompt();
+  });
+  els.sudoDialog.addEventListener('close', () => {
+    sudoPromptKind = null;
+    els.sudoPassword.value = '';
+    hideSudoError();
+  });
 
   window.addEventListener('beforeunload', (event) => {
     if (isDirty()) {

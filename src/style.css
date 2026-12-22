@@ -2216,6 +2216,27 @@ textarea:focus-visible {
   margin-top: 10px;
 }
 
+/* ---------------------------------------------------------------- sudo prompt */
+
+.sudo-modal {
+  width: min(440px, 94vw);
+}
+
+.sudo-lead {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.sudo-input {
+  width: 100%;
+}
+
+.sudo-modal .hint {
+  margin-top: 8px;
+}
+
 /* ---------------------------------------------------------------- responsive */
 
 @media (min-width: 901px) {
