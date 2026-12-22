@@ -2,7 +2,7 @@
   "name": "ansible-workbench",
   "private": true,
   "version": "0.1.0",
-  "description": "ホストを管理して Playbook を組み立て・編集・実行するローカル作業台",
+  "description": "Local web workbench for managing Ansible inventories and building/running playbooks",
   "type": "module",
   "engines": {
     "node": ">=22.13"

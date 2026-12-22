@@ -1,6 +1,6 @@
-# Ansible 作業台
+# Ansible Workbench
 
-> ホストを管理して、Playbook を組み立てて実行するローカル作業台。
+> Inventory & Playbook Workbench for Ansible
 
 Ansible の「管理画面」ではなく、**インベントリ管理と Playbook 作成支援**に絞った小さな Web アプリです。
 DB もユーザー管理もスケジューラもありません。ブラウザでホストを登録し、タスクを並べて
