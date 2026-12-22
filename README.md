@@ -60,6 +60,56 @@ npm start
 
 `http://127.0.0.1:8788` を開く。
 
+### systemd サービスとしてインストール
+
+`install.sh` を実行すると、依存関係のインストール・Ansible セットアップ・ビルド・
+systemd unit の登録・起動までまとめて行います。
+
+```bash
+cd /home/natu079/natunoa/workspace/playdeck
+./install.sh
+```
+
+- サービスの実行ユーザーは、スクリプトを実行したユーザー（プロジェクトの所有者）になります
+- unit ファイルの設置と `systemctl` 操作にだけ `sudo` を使います（パスワードを聞かれる場合があります）
+- 既定では `127.0.0.1:8788` で待ち受けます
+
+インストール後の操作:
+
+```bash
+systemctl status playdeck
+systemctl restart playdeck
+systemctl stop playdeck
+systemctl start playdeck
+journalctl -u playdeck -f
+```
+
+ポート・待ち受けアドレスを変える場合:
+
+```bash
+./install.sh --port 9000
+./install.sh --host 0.0.0.0   # LAN に公開する場合は注意
+```
+
+ユーザーサービスとして入れる場合（sudo 不要、`systemctl --user` で管理）:
+
+```bash
+./install.sh --user
+systemctl --user status playdeck
+journalctl --user -u playdeck -f
+# ログアウト後も動かす場合
+sudo loginctl enable-linger $(id -un)
+```
+
+その他:
+
+```bash
+./install.sh --dry-run      # 実行内容の確認（変更しない）
+./install.sh --print-unit   # 生成される unit ファイルの確認
+./install.sh --uninstall    # 停止・unit 削除
+./install.sh --uninstall --user
+```
+
 開発時は 2 つのサーバーを同時に起動:
 
 ```bash
@@ -134,6 +184,7 @@ playdeck/
 │   ├── runner.ts         ansible-playbook 実行・SSE・履歴
 │   ├── paths.ts          パス定義
 │   └── errors.ts         入力エラー
+├── install.sh            systemd サービスとしてインストールするスクリプト
 ├── scripts/
 │   ├── dev.mjs           開発用の同時起動
 │   └── setup-ansible.sh  .venv に ansible-core をセットアップ
