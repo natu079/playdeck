@@ -2,7 +2,7 @@
   "name": "playdeck",
   "private": true,
   "version": "0.1.0",
-  "description": "Playdeck — Ansible Playbook Workbench: manage inventories and build/run playbooks locally",
+  "description": "Manage Ansible inventories and build/run playbooks locally",
   "type": "module",
   "engines": {
     "node": ">=22.13"

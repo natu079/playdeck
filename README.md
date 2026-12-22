@@ -5,8 +5,6 @@
   <img alt="Playdeck logo" src="public/logo-light.svg" width="420">
 </picture>
 
-> Ansible Playbook Workbench
-
 Ansible の「管理画面」ではなく、**インベントリ管理と Playbook 作成支援**に絞った小さな Web アプリです。
 DB もユーザー管理もスケジューラもありません。ブラウザでホストを登録し、タスクを並べて
 Playbook を作り（YAML の直接編集も可）、構文チェック・`--check --diff`・実行まで行えます。
