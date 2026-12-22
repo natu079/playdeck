@@ -835,19 +835,43 @@ function renderPlaybookList(): void {
 
 function renderPlaybookTargetOptions(): void {
   const selected = activePlaybook?.target ?? 'all';
-  const options: string[] = ['<option value="all">すべてのホスト (all)</option>'];
-  for (const group of inventory.groups) {
-    const count = inventory.hosts.filter((host) => host.group === group.name).length;
-    options.push(
-      `<option value="${escapeHtml(group.name)}">${escapeHtml(group.name)}（${count}台）</option>`,
-    );
+  const parts: string[] = ['<option value="all">すべてのホスト (all)</option>'];
+
+  if (inventory.groups.length > 0) {
+    parts.push('<optgroup label="グループ">');
+    for (const group of inventory.groups) {
+      const count = inventory.hosts.filter((host) => host.group === group.name).length;
+      parts.push(
+        `<option value="${escapeHtml(group.name)}">${escapeHtml(group.name)}（${count}台）</option>`,
+      );
+    }
+    parts.push('</optgroup>');
   }
-  if (selected !== 'all' && !inventory.groups.some((group) => group.name === selected)) {
-    options.push(
+
+  if (inventory.hosts.length > 0) {
+    parts.push('<optgroup label="ホスト">');
+    for (const host of inventory.hosts) {
+      const detail =
+        host.connection === 'local'
+          ? 'このマシン'
+          : `${host.user ? `${host.user}@` : ''}${host.address || host.name}${host.port ? `:${host.port}` : ''}`;
+      parts.push(
+        `<option value="${escapeHtml(host.name)}">${escapeHtml(host.name)}（${escapeHtml(detail)}）</option>`,
+      );
+    }
+    parts.push('</optgroup>');
+  }
+
+  const targetExists =
+    selected === 'all' ||
+    inventory.groups.some((group) => group.name === selected) ||
+    inventory.hosts.some((host) => host.name === selected);
+  if (!targetExists) {
+    parts.push(
       `<option value="${escapeHtml(selected)}">${escapeHtml(selected)}（inventoryにありません）</option>`,
     );
   }
-  els.pbTarget.innerHTML = options.join('');
+  els.pbTarget.innerHTML = parts.join('');
   els.pbTarget.value = selected;
 }
 
@@ -861,9 +885,25 @@ function updateRunTargetLabel(): void {
     els.runTargetLabel.textContent = `すべてのホスト (all)（${inventory.hosts.length}台）`;
     return;
   }
-  const hosts = inventory.hosts.filter((host) => host.group === playbook.target);
-  const names = hosts.map((host) => host.name).join(', ');
-  els.runTargetLabel.textContent = `グループ: ${playbook.target}${hosts.length > 0 ? `（${names}）` : '（ホストなし）'}`;
+
+  if (inventory.groups.some((group) => group.name === playbook.target)) {
+    const hosts = inventory.hosts.filter((host) => host.group === playbook.target);
+    const names = hosts.map((host) => host.name).join(', ');
+    els.runTargetLabel.textContent = `グループ: ${playbook.target}${hosts.length > 0 ? `（${names}）` : '（ホストなし）'}`;
+    return;
+  }
+
+  const host = inventory.hosts.find((item) => item.name === playbook.target);
+  if (host) {
+    const detail =
+      host.connection === 'local'
+        ? 'このマシン'
+        : `${host.user ? `${host.user}@` : ''}${host.address || host.name}${host.port ? `:${host.port}` : ''}`;
+    els.runTargetLabel.textContent = `ホスト: ${host.name}（${detail}）`;
+    return;
+  }
+
+  els.runTargetLabel.textContent = `対象が見つかりません: ${playbook.target}`;
 }
 
 function nameWarning(playbook: Playbook): string {
@@ -871,8 +911,12 @@ function nameWarning(playbook: Playbook): string {
   if (!isValidPlaybookName(playbook.name.trim())) {
     errors.push('Playbook名は半角英数字と _ - で入力してください');
   }
-  if (playbook.target !== 'all' && !inventory.groups.some((group) => group.name === playbook.target)) {
-    errors.push('対象グループが存在しません');
+  const targetExists =
+    playbook.target === 'all' ||
+    inventory.groups.some((group) => group.name === playbook.target) ||
+    inventory.hosts.some((host) => host.name === playbook.target);
+  if (!targetExists) {
+    errors.push('対象（グループまたはホスト）が存在しません');
   }
   return errors.join(' / ');
 }

@@ -234,8 +234,12 @@ export async function updatePlaybook(id: string, input: unknown): Promise<Playbo
 
   const target = typeof body.target === 'string' ? body.target.trim() : '';
   const inventory = await getInventory();
-  if (target !== 'all' && !inventory.groups.some((group) => group.name === target)) {
-    throw new InputError('対象グループが存在しません');
+  const targetExists =
+    target === 'all' ||
+    inventory.groups.some((group) => group.name === target) ||
+    inventory.hosts.some((host) => host.name === target);
+  if (!targetExists) {
+    throw new InputError('対象（グループまたはホスト）が存在しません');
   }
 
   const become = body.become === true;
@@ -305,7 +309,7 @@ export async function deletePlaybook(id: string): Promise<void> {
   await savePlaybooks(entries);
 }
 
-export async function findPlaybooksUsingGroup(groupName: string): Promise<string[]> {
+export async function findPlaybooksUsingTarget(targetName: string): Promise<string[]> {
   const entries = await loadPlaybooks();
-  return entries.filter((entry) => entry.target === groupName).map((entry) => entry.name);
+  return entries.filter((entry) => entry.target === targetName).map((entry) => entry.name);
 }

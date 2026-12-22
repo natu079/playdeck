@@ -15,7 +15,7 @@ import { getModuleDefs, getModuleSummaries } from './moduleRegistry.ts';
 import {
   createPlaybook,
   deletePlaybook,
-  findPlaybooksUsingGroup,
+  findPlaybooksUsingTarget,
   getPlaybook,
   listPlaybooks,
   updatePlaybook,
@@ -193,7 +193,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const groupMatch = path.match(/^\/api\/groups\/([^/]+)$/);
     if (method === 'DELETE' && groupMatch) {
       const groupName = decodeParam(groupMatch[1]);
-      const using = await findPlaybooksUsingGroup(groupName);
+      const using = await findPlaybooksUsingTarget(groupName);
       if (using.length > 0) {
         throw new InputError(
           `グループ「${groupName}」は Playbook「${using.join(', ')}」で使われているため削除できません`,
@@ -213,7 +213,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return;
     }
     if (method === 'DELETE' && hostMatch) {
-      sendJson(res, 200, await deleteHost(decodeParam(hostMatch[1])));
+      const hostName = decodeParam(hostMatch[1]);
+      const using = await findPlaybooksUsingTarget(hostName);
+      if (using.length > 0) {
+        throw new InputError(
+          `ホスト「${hostName}」は Playbook「${using.join(', ')}」の対象に使われているため削除できません`,
+        );
+      }
+      sendJson(res, 200, await deleteHost(hostName));
       return;
     }
 
