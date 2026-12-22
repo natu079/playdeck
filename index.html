@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ansible 作業台</title>
+    <script>
+      (function () {
+        try {
+          var key = 'ansible-workbench-theme';
+          var saved = localStorage.getItem(key);
+          var theme =
+            saved === 'dark' || saved === 'light'
+              ? saved
+              : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light';
+          document.documentElement.setAttribute('data-theme', theme);
+        } catch (error) {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="m7 9 3 3-3 3" />
+              <path d="M13 15h4" />
+            </svg>
+          </div>
+          <div>
+            <h1>Ansible 作業台</h1>
+            <p>ホストを管理して、Playbook を組み立てて実行</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <nav class="tabs" aria-label="画面切り替え">
+            <button type="button" id="tab-hosts" class="tab active" data-tab="hosts">ホスト</button>
+            <button type="button" id="tab-playbooks" class="tab" data-tab="playbooks">Playbook</button>
+          </nav>
+          <div id="ansible-status" class="status-pill">確認中…</div>
+          <button type="button" id="theme-toggle" class="theme-toggle" aria-label="ダークモードに切り替える" title="ダークモードに切り替える">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="setup-warning" class="banner" hidden></div>
+
+      <section id="view-hosts" class="view">
+        <div class="view-head">
+          <div>
+            <h2>ホスト管理</h2>
+            <p>実行先のホストとグループを管理します。内容は <code>data/inventory.yml</code> に書き出されます。</p>
+          </div>
+          <button type="button" id="add-host-btn" class="btn primary">+ ホストを追加</button>
+        </div>
+
+        <div class="hosts-grid">
+          <aside class="card groups-card">
+            <div class="card-head">
+              <h3>グループ</h3>
+              <span id="group-total" class="muted"></span>
+            </div>
+            <p class="panel-lead">グループを選ぶと、右のホスト一覧が絞り込まれます。</p>
+            <div id="group-list" class="group-list"></div>
+            <form id="group-form" class="group-form" autocomplete="off">
+              <input id="group-name" type="text" placeholder="例: web" spellcheck="false" />
+              <button type="submit" class="btn secondary tiny">追加</button>
+            </form>
+            <p id="group-error" class="inline-error" hidden></p>
+            <p class="hint group-hint">半角英数字と _ が使えます。ホストが属しているグループは削除できません。</p>
+          </aside>
+
+          <section class="card hosts-card">
+            <div class="card-head">
+              <h3 id="hosts-title">ホスト</h3>
+              <span id="hosts-count" class="muted"></span>
+            </div>
+            <div class="host-list-head" aria-hidden="true">
+              <span>ホスト / 接続先</span>
+              <span>接続方式</span>
+              <span>グループ</span>
+              <span>操作</span>
+            </div>
+            <div id="host-list" class="host-list"></div>
+          </section>
+        </div>
+
+        <section class="card console-card">
+          <div class="card-head">
+            <h3 id="ping-title">接続テスト</h3>
+            <div class="console-actions">
+              <span id="ping-badge" class="run-badge" hidden></span>
+              <button type="button" id="ping-cancel" class="btn tiny danger-ghost" hidden>中止</button>
+            </div>
+          </div>
+          <pre id="ping-output" class="code console"></pre>
+        </section>
+      </section>
+
+      <section id="view-playbooks" class="view" hidden>
+        <div id="pb-list-screen" class="pb-list-screen">
+          <div class="view-head">
+            <div>
+              <h2>Playbook一覧</h2>
+              <p>Playbook を選ぶと編集画面に進みます。タスクを並べるビルダーと、YAML の直接編集に対応しています。</p>
+            </div>
+            <button type="button" id="new-playbook-btn" class="btn primary">+ 新規Playbook</button>
+          </div>
+
+          <div id="pb-empty" class="card pb-list-empty" hidden>
+            <div class="pb-empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <path d="m7 9 3 3-3 3" />
+                <path d="M13 15h4" />
+              </svg>
+            </div>
+            <h2>Playbook がありません</h2>
+            <p>「新規Playbook」から Playbook を作りましょう。タスクを並べるビルダーと、YAML の直接編集の両方に対応しています。</p>
+            <button type="button" id="empty-new-btn" class="btn primary">+ Playbook を作成</button>
+          </div>
+
+          <div id="playbook-list" class="pb-cards"></div>
+        </div>
+
+        <div id="pb-editor-screen" class="pb-editor-screen" hidden>
+          <div class="pb-breadcrumb">
+            <button type="button" id="pb-back-btn" class="btn secondary tiny">← Playbook一覧</button>
+            <span class="pb-crumb-sep">/</span>
+            <span id="pb-crumb-name" class="pb-crumb-name"></span>
+          </div>
+
+          <div id="pb-workspace" class="pb-main">
+            <section class="card pb-editor-card">
+              <div class="pb-editor-head">
+                <div class="pb-title-row">
+                  <label for="pb-name">Playbook名</label>
+                  <input id="pb-name" type="text" spellcheck="false" autocomplete="off" placeholder="web-setup" />
+                  <span class="pb-file">playbooks/<span id="pb-file-name"></span>.yml</span>
+                </div>
+                <div class="pb-actions">
+                  <span id="pb-save-state" class="save-state"></span>
+                  <button type="button" id="pb-save-btn" class="btn secondary">保存</button>
+                  <button type="button" id="pb-delete-btn" class="btn danger-ghost">削除</button>
+                </div>
+              </div>
+
+              <div class="pb-settings">
+                <label class="setting">
+                  <span>対象グループ</span>
+                  <select id="pb-target"></select>
+                </label>
+                <label class="check">
+                  <input type="checkbox" id="pb-become" />
+                  <span>sudo で実行する（become）</span>
+                </label>
+                <div class="mode-switch" role="group" aria-label="編集モード">
+                  <button type="button" id="mode-builder-btn" class="mode-btn">ビルダー</button>
+                  <button type="button" id="mode-yaml-btn" class="mode-btn">YAMLを直接編集</button>
+                </div>
+              </div>
+
+              <div id="builder-pane" class="builder-pane">
+                <div class="builder-toolbar">
+                  <button type="button" id="add-task-btn" class="btn secondary">+ タスクを追加</button>
+                  <span id="builder-hint" class="muted"></span>
+                  <span id="builder-warnings" class="warnings"></span>
+                </div>
+                <div class="builder-split">
+                  <div class="task-sidebar">
+                    <div id="task-list" class="task-list"></div>
+                  </div>
+                  <div id="task-detail" class="task-detail"></div>
+                </div>
+              </div>
+
+              <div id="yaml-pane" class="yaml-pane" hidden>
+                <div class="builder-toolbar">
+                  <span class="muted">YAML を直接編集できます。「ビルダー」に戻すと手動編集は破棄されます。</span>
+                  <span id="yaml-warnings" class="warnings"></span>
+                </div>
+                <textarea id="yaml-editor" class="yaml-editor" spellcheck="false" wrap="off"></textarea>
+              </div>
+            </section>
+
+            <section class="card run-card">
+              <div class="run-bar">
+                <div class="run-target">実行先: <strong id="run-target-label">…</strong></div>
+                <input
+                  id="run-password"
+                  type="password"
+                  class="password-input"
+                  placeholder="sudo パスワード（任意）"
+                  autocomplete="new-password"
+                />
+                <div class="run-buttons">
+                  <button type="button" id="syntax-btn" class="btn secondary">構文チェック</button>
+                  <button type="button" id="check-btn" class="btn secondary">チェック実行（--check）</button>
+                  <button type="button" id="apply-btn" class="btn primary">実行する</button>
+                </div>
+              </div>
+              <div id="pb-error" class="form-error" hidden></div>
+            </section>
+
+            <div id="pb-bottom-grid" class="pb-bottom-grid">
+              <section id="preview-card" class="card preview-card">
+                <div class="card-head">
+                  <h3>生成される Playbook</h3>
+                  <span id="preview-warnings" class="warnings"></span>
+                </div>
+                <pre id="yaml-preview" class="code yaml"></pre>
+              </section>
+              <section class="card console-card">
+                <div class="card-head">
+                  <h3 id="console-title">実行・検証ログ</h3>
+                  <div class="console-actions">
+                    <span id="console-badge" class="run-badge" hidden></span>
+                    <button type="button" id="run-cancel-btn" class="btn tiny danger-ghost" hidden>中止</button>
+                  </div>
+                </div>
+                <pre id="console-output" class="code console"></pre>
+              </section>
+            </div>
+
+            <section class="card history-card">
+              <div class="card-head">
+                <h3>実行履歴</h3>
+                <span class="muted">直近 20 件まで表示</span>
+              </div>
+              <div id="history-list" class="history-list"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <dialog id="host-dialog" class="modal">
+      <form id="host-form" autocomplete="off">
+        <div class="modal-head">
+          <h2 id="host-dialog-title">ホストを追加</h2>
+          <button type="button" id="host-cancel-x" class="modal-close" aria-label="閉じる">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="fields">
+            <div class="field span-2">
+              <label for="host-name">ホスト名 <span class="req">必須</span></label>
+              <input type="text" id="host-name" placeholder="web1" spellcheck="false" />
+              <p class="hint">インベントリ上の名前（半角英数字と . _ -）。</p>
+            </div>
+            <div class="field">
+              <label for="host-group">グループ</label>
+              <select id="host-group"></select>
+            </div>
+            <div class="field">
+              <label for="host-connection">接続方式</label>
+              <select id="host-connection">
+                <option value="ssh">SSH（別のマシンに接続）</option>
+                <option value="local">ローカル（このマシン）</option>
+              </select>
+            </div>
+            <div class="form-section-label ssh-only span-2">SSH 接続情報</div>
+            <div class="field ssh-only">
+              <label for="host-address">アドレス</label>
+              <input type="text" id="host-address" placeholder="192.168.1.10（空欄ならホスト名）" spellcheck="false" />
+            </div>
+            <div class="field ssh-only">
+              <label for="host-user">ユーザー名</label>
+              <input type="text" id="host-user" placeholder="ubuntu" spellcheck="false" />
+            </div>
+            <div class="field ssh-only">
+              <label for="host-port">ポート</label>
+              <input type="text" id="host-port" placeholder="22" inputmode="numeric" spellcheck="false" />
+            </div>
+            <div class="field ssh-only">
+              <label for="host-keyfile">SSH 秘密鍵のパス（任意）</label>
+              <input type="text" id="host-keyfile" placeholder="~/.ssh/id_ed25519" spellcheck="false" />
+              <p class="hint">空欄なら SSH エージェントや既定の鍵を使います。</p>
+            </div>
+            <p id="local-hint" class="local-hint span-2" hidden>このマシン自身に対して実行します（ansible_connection=local）。</p>
+          </div>
+          <p id="host-error" class="form-error" hidden></p>
+        </div>
+        <div class="modal-foot">
+          <button type="button" id="host-cancel-btn" class="btn secondary">キャンセル</button>
+          <button type="submit" id="host-save-btn" class="btn primary">保存</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="module-dialog" class="modal module-modal">
+      <div class="modal-head">
+        <h2>タスクを追加</h2>
+        <button type="button" id="module-close-btn" class="modal-close" aria-label="閉じる">×</button>
+      </div>
+      <div class="module-search-wrap">
+        <input
+          type="text"
+          id="module-search"
+          placeholder="モジュールを検索（例: apt, copy, systemd）"
+          spellcheck="false"
+          autocomplete="off"
+        />
+      </div>
+      <div id="module-list" class="module-list"></div>
+    </dialog>
+
+    <div id="toast" class="toast" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

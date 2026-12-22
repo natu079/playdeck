@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.venv/
+.runs/
+data/inventory.json
+data/inventory.yml
+data/playbooks.json
+data/history.json
+playbooks/

@@ -1,0 +1,25 @@
+{
+  "name": "ansible-workbench",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ホストを管理して Playbook を組み立て・編集・実行するローカル作業台",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "vite",
+    "dev:api": "tsx watch server/index.ts",
+    "build": "tsc --noEmit && vite build",
+    "start": "NODE_ENV=production tsx server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "setup:ansible": "bash scripts/setup-ansible.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "tsx": "^4.23.16",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
+  }
+}

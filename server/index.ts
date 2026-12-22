@@ -1,0 +1,277 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, sep } from 'node:path';
+import { InputError } from './errors.ts';
+import {
+  addGroup,
+  addHost,
+  deleteGroup,
+  deleteHost,
+  getInventory,
+  updateHost,
+} from './inventory.ts';
+import { ROOT } from './paths.ts';
+import {
+  createPlaybook,
+  deletePlaybook,
+  findPlaybooksUsingGroup,
+  getPlaybook,
+  listPlaybooks,
+  updatePlaybook,
+} from './playbooks.ts';
+import {
+  cancelRun,
+  createRun,
+  getAnsibleStatus,
+  listHistory,
+  readHistoryEntry,
+  streamRun,
+} from './runner.ts';
+
+const PORT = Number(process.env.PORT ?? 8788);
+const HOST = process.env.HOST ?? '127.0.0.1';
+const DIST_DIR = join(ROOT, 'dist');
+
+function sendJson(res: ServerResponse, status: number, data: unknown): void {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer);
+    size += buffer.length;
+    if (size > 2 * 1024 * 1024) throw new InputError('リクエストが大きすぎます');
+    chunks.push(buffer);
+  }
+  if (chunks.length === 0) return {};
+  const raw = Buffer.concat(chunks).toString('utf8');
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new InputError('JSON の形式が不正です');
+  }
+}
+
+function decodeParam(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new InputError('URL が不正です');
+  }
+}
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json; charset=utf-8',
+  '.woff2': 'font/woff2',
+};
+
+async function serveStatic(urlPath: string, res: ServerResponse): Promise<void> {
+  let rel = '/';
+  try {
+    rel = decodeURIComponent(urlPath);
+  } catch {
+    res.writeHead(400);
+    res.end('Bad Request');
+    return;
+  }
+  if (rel === '/' || rel === '') rel = '/index.html';
+
+  const target = normalize(join(DIST_DIR, rel));
+  if (target !== DIST_DIR && !target.startsWith(DIST_DIR + sep)) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+
+  let filePath = target;
+  try {
+    const info = await stat(filePath);
+    if (!info.isFile()) throw new Error('not a file');
+  } catch {
+    if (extname(rel)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not Found');
+      return;
+    }
+    filePath = join(DIST_DIR, 'index.html');
+    try {
+      const info = await stat(filePath);
+      if (!info.isFile()) throw new Error('not a file');
+    } catch {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(
+        'dist がありません。開発時は http://127.0.0.1:5180 を開くか、npm run build を実行してから npm start してください。',
+      );
+      return;
+    }
+  }
+
+  const data = await readFile(filePath);
+  const ext = extname(filePath);
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] ?? 'application/octet-stream',
+    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+  });
+  res.end(data);
+}
+
+async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const method = req.method ?? 'GET';
+  const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+  const path = url.pathname;
+
+  if (path.startsWith('/api/')) {
+    if (method === 'GET' && path === '/api/status') {
+      sendJson(res, 200, getAnsibleStatus());
+      return;
+    }
+
+    // ---- inventory
+    if (method === 'GET' && path === '/api/inventory') {
+      sendJson(res, 200, await getInventory());
+      return;
+    }
+
+    if (method === 'POST' && path === '/api/groups') {
+      sendJson(res, 200, await addGroup(await readJsonBody(req)));
+      return;
+    }
+    const groupMatch = path.match(/^\/api\/groups\/([^/]+)$/);
+    if (method === 'DELETE' && groupMatch) {
+      const groupName = decodeParam(groupMatch[1]);
+      const using = await findPlaybooksUsingGroup(groupName);
+      if (using.length > 0) {
+        throw new InputError(
+          `グループ「${groupName}」は Playbook「${using.join(', ')}」で使われているため削除できません`,
+        );
+      }
+      sendJson(res, 200, await deleteGroup(groupName));
+      return;
+    }
+
+    if (method === 'POST' && path === '/api/hosts') {
+      sendJson(res, 200, await addHost(await readJsonBody(req)));
+      return;
+    }
+    const hostMatch = path.match(/^\/api\/hosts\/([^/]+)$/);
+    if (method === 'PUT' && hostMatch) {
+      sendJson(res, 200, await updateHost(decodeParam(hostMatch[1]), await readJsonBody(req)));
+      return;
+    }
+    if (method === 'DELETE' && hostMatch) {
+      sendJson(res, 200, await deleteHost(decodeParam(hostMatch[1])));
+      return;
+    }
+
+    // ---- playbooks
+    if (method === 'GET' && path === '/api/playbooks') {
+      sendJson(res, 200, { playbooks: await listPlaybooks() });
+      return;
+    }
+    if (method === 'POST' && path === '/api/playbooks') {
+      sendJson(res, 200, await createPlaybook(await readJsonBody(req)));
+      return;
+    }
+    const playbookMatch = path.match(/^\/api\/playbooks\/([^/]+)$/);
+    if (playbookMatch) {
+      const id = decodeParam(playbookMatch[1]);
+      if (method === 'GET') {
+        sendJson(res, 200, await getPlaybook(id));
+        return;
+      }
+      if (method === 'PUT') {
+        sendJson(res, 200, await updatePlaybook(id, await readJsonBody(req)));
+        return;
+      }
+      if (method === 'DELETE') {
+        await deletePlaybook(id);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+    }
+
+    // ---- runs
+    if (method === 'POST' && path === '/api/runs') {
+      sendJson(res, 200, await createRun(await readJsonBody(req)));
+      return;
+    }
+    const streamMatch = path.match(/^\/api\/runs\/([^/]+)\/stream$/);
+    if (method === 'GET' && streamMatch) {
+      const ok = streamRun(decodeParam(streamMatch[1]), req, res);
+      if (!ok) sendJson(res, 404, { error: '実行が見つかりません' });
+      return;
+    }
+    const cancelMatch = path.match(/^\/api\/runs\/([^/]+)\/cancel$/);
+    if (method === 'POST' && cancelMatch) {
+      const ok = cancelRun(decodeParam(cancelMatch[1]));
+      if (ok) sendJson(res, 200, { ok: true });
+      else sendJson(res, 409, { error: '実行中ではありません' });
+      return;
+    }
+
+    // ---- history
+    if (method === 'GET' && path === '/api/history') {
+      sendJson(res, 200, { entries: await listHistory() });
+      return;
+    }
+    const historyMatch = path.match(/^\/api\/history\/([^/]+)$/);
+    if (method === 'GET' && historyMatch) {
+      const entry = await readHistoryEntry(decodeParam(historyMatch[1]));
+      if (!entry) {
+        sendJson(res, 404, { error: '履歴が見つかりません' });
+        return;
+      }
+      sendJson(res, 200, entry);
+      return;
+    }
+
+    sendJson(res, 404, { error: 'API が見つかりません' });
+    return;
+  }
+
+  if (method !== 'GET' && method !== 'HEAD') {
+    sendJson(res, 405, { error: 'Method Not Allowed' });
+    return;
+  }
+  await serveStatic(path, res);
+}
+
+const server = createServer((req, res) => {
+  handle(req, res).catch((error: unknown) => {
+    if (res.headersSent) {
+      try {
+        res.end();
+      } catch {
+        // すでに切断済み
+      }
+      return;
+    }
+    if (error instanceof InputError) {
+      sendJson(res, 400, { error: error.message });
+      return;
+    }
+    console.error('[server]', error);
+    sendJson(res, 500, { error: 'サーバー内部でエラーが発生しました' });
+  });
+});
+
+server.listen(PORT, HOST, () => {
+  if (process.env.NODE_ENV === 'production') {
+    console.log(`\n  ansible-workbench  http://${HOST}:${PORT}`);
+  } else {
+    console.log(`\n  ansible-workbench API  http://${HOST}:${PORT}`);
+  }
+});

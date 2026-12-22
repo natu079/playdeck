@@ -1,0 +1,182 @@
+# Ansible 作業台
+
+> ホストを管理して、Playbook を組み立てて実行するローカル作業台。
+
+Ansible の「管理画面」ではなく、**インベントリ管理と Playbook 作成支援**に絞った小さな Web アプリです。
+DB もユーザー管理もスケジューラもありません。ブラウザでホストを登録し、タスクを並べて
+Playbook を作り（YAML の直接編集も可）、構文チェック・`--check --diff`・実行まで行えます。
+
+## できること
+
+- **ホスト・グループ管理** — ホストの追加・編集・削除、グループの追加・削除、接続情報（SSH / ローカル、アドレス、ユーザー、ポート、SSH 鍵）
+- **インベントリの書き出し** — 内容は `data/inventory.json` に保存し、Ansible 用の `data/inventory.yml` を自動生成
+- **接続テスト** — ホストごとに `ansible.builtin.ping` を実行してログを表示
+- **Playbook ビルダー** — モジュールを選んでパラメータをフォーム入力し、タスクを並べ替え・複製・削除して Playbook を作成
+- **YAML の直接編集** — 生成された YAML をそのまま編集するモードも用意。いつでもビルダーに戻せる
+- **詳細設定** — タスクごとに `when` / `loop` / `register` / `ignore_errors` を設定可能
+- **保存と実行** — `playbooks/<name>.yml` に保存し、構文チェック・チェック実行・実行・中止・履歴表示
+- **sudo 対応** — `become` の切り替えと、実行時の sudo パスワード入力（一時ファイルのみ、履歴には残さない）
+- **ライト / ダークテーマ** — ヘッダー右の月／太陽アイコンで切り替え（選択はブラウザに保存。未選択時は OS の設定に追従）
+
+## 収録モジュール（ビルダー）
+
+`ansible.builtin.*` を中心に 17 種類:
+
+| カテゴリ | モジュール |
+| --- | --- |
+| 基本 | `ping` / `debug` |
+| パッケージ | `apt` |
+| サービス | `systemd` |
+| ファイル | `file` / `copy` / `template` / `lineinfile` / `get_url` / `git` |
+| ユーザー・グループ | `user` / `group` |
+| コマンド | `command` / `shell` |
+| スケジュール | `cron` |
+| システム | `hostname` / `reboot` |
+
+未収録のモジュールや複雑な Playbook は「YAMLを直接編集」モードで書けます。
+
+## セットアップ
+
+必要なもの: Node.js 22.13 以上、Python 3（venv が作れること）
+
+```bash
+cd ansible-workbench
+npm install
+
+# ansible-core をプロジェクト内の .venv に入れる
+npm run setup:ansible
+
+# 本番ビルドして起動
+npm run build
+npm start
+```
+
+`http://127.0.0.1:8788` を開く。
+
+開発時は 2 つのサーバーを同時に起動:
+
+```bash
+npm run dev
+# API  http://127.0.0.1:8788
+# Web  http://127.0.0.1:5180
+```
+
+### システムの Ansible を使う場合
+
+`.venv/bin/ansible-playbook` が無い場合は PATH 上の `ansible-playbook` を使います。
+特定のバイナリを使いたい場合は環境変数で指定できます。
+
+```bash
+ANSIBLE_PLAYBOOK=/usr/bin/ansible-playbook npm start
+```
+
+## 使い方
+
+### 1. ホストを管理する（ホストタブ）
+
+- 左の「グループ」をクリックすると、右のホスト一覧がそのグループで絞り込まれる
+- 「+ ホストを追加」からホストを登録。グループ表示中はそのグループが最初から選ばれる
+- 接続方式は **SSH（別のマシンに接続）** か **ローカル（このマシン）**。SSH のときだけ接続情報の欄が表示される
+- SSH の項目: アドレス（空欄ならホスト名）、ユーザー名、ポート、SSH 秘密鍵のパス（任意）
+- ホスト一覧の列は「ホスト / 接続先」「接続方式」「グループ」「操作」。各ホストの「接続テスト」で疎通確認（`ansible.builtin.ping`）を実行し、結果を下のログに表示
+- 起動直後は `local` グループに `localhost`（ローカル接続）が 1 台登録されています
+
+### 2. Playbook を作る（Playbookタブ）
+
+- Playbookタブを開くと **Playbook一覧** が表示される。カードをクリックすると編集画面へ進む
+- 「+ 新規Playbook」で作成すると、そのまま編集画面が開く
+- 編集画面は **左にタスク一覧、右に選択中タスクの詳細** のレイアウト
+  - 左のタスク一覧をクリックすると、右の詳細が切り替わる
+  - 「+ タスクを追加」からモジュールを検索して追加すると、そのタスクが選択されて詳細が開く
+  - 並べ替え（↑ ↓）・複製・削除は右の詳細ヘッダーから行う
+  - 左の「← Playbook一覧」で一覧に戻る（未保存の変更があれば確認あり）
+- **ビルダー**: パラメータをフォーム入力。下のプレビューに YAML がリアルタイム表示される
+- **YAMLを直接編集**: 生成された YAML を直接編集する。ビルダーに戻すと手動編集は破棄されるので確認あり
+- **対象グループ**: Playbook の `hosts:` に指定するグループ（または `all`）。実行時はヘッダーではなくここで決まる
+- **sudo で実行する（become）**: Playbook に `become: true` を追加
+- **保存**: `playbooks/<name>.yml` と `data/playbooks.json` に保存
+
+### 3. 検証・実行する
+
+- **構文チェック** — `ansible-playbook --syntax-check`
+- **チェック実行（--check）** — `ansible-playbook --diff --check` で変更内容だけ確認
+- **実行する** — 確認ダイアログのあと `ansible-playbook --diff` を実行
+- sudo パスワードが必要な場合は「sudo パスワード（任意）」に入力（実行時のみ `.runs/<id>/vars.json` に保存し、終了時に削除）
+- 実行ログはリアルタイム表示、中止ボタンあり。履歴をクリックすると過去のログを表示
+
+## データとファイル
+
+```
+ansible-workbench/
+├── index.html            画面
+├── src/
+│   ├── main.ts           フロントエンド（フレームワークなし）
+│   └── style.css         スタイル
+├── shared/
+│   ├── types.ts          共有の型
+│   ├── modules.ts        モジュール定義（17種）とフィールド定義
+│   └── playbook.ts       入力検証・Playbook YAML 生成（フロントとサーバーで共用）
+├── server/
+│   ├── index.ts          HTTP サーバー・API・静的配信
+│   ├── inventory.ts      ホスト・グループ管理、inventory.yml 生成
+│   ├── playbooks.ts      Playbook の保存・検証・ファイル書き出し
+│   ├── runner.ts         ansible-playbook 実行・SSE・履歴
+│   ├── paths.ts          パス定義
+│   └── errors.ts         入力エラー
+├── scripts/
+│   ├── dev.mjs           開発用の同時起動
+│   └── setup-ansible.sh  .venv に ansible-core をセットアップ
+├── data/                 実行時に生成（inventory.json / inventory.yml / playbooks.json / history.json）
+├── playbooks/            保存した Playbook YAML（実行時に生成）
+└── .runs/                実行ごとの生成物・一時ファイル（gitignore）
+```
+
+### 生成される inventory.yml の例
+
+```yaml
+all:
+  children:
+    local:
+      hosts:
+        localhost:
+          ansible_connection: "local"
+    web:
+      hosts:
+        web1:
+          ansible_host: "192.168.1.10"
+          ansible_user: "ubuntu"
+          ansible_port: 22
+          ansible_ssh_private_key_file: "~/.ssh/id_ed25519"
+```
+
+ホストは 1 つのグループに属します。SSH はキー認証前提です（鍵パスを指定しない場合は SSH エージェントや既定の鍵を使用）。
+
+## API（参考）
+
+| メソッド | パス | 内容 |
+| --- | --- | --- |
+| GET | `/api/status` | Ansible の検出状況 |
+| GET | `/api/inventory` | インベントリ（グループ・ホスト） |
+| POST | `/api/groups` | グループ追加 |
+| DELETE | `/api/groups/:name` | グループ削除 |
+| POST | `/api/hosts` | ホスト追加 |
+| PUT | `/api/hosts/:name` | ホスト更新 |
+| DELETE | `/api/hosts/:name` | ホスト削除 |
+| GET | `/api/playbooks` | Playbook 一覧 |
+| POST | `/api/playbooks` | Playbook 新規作成 |
+| GET | `/api/playbooks/:id` | Playbook 取得 |
+| PUT | `/api/playbooks/:id` | Playbook 保存（検証・YAML生成・ファイル書き出し） |
+| DELETE | `/api/playbooks/:id` | Playbook 削除 |
+| POST | `/api/runs` | 実行（`kind`: `ping` / `syntax` / `check` / `apply`） |
+| GET | `/api/runs/:id/stream` | 実行ログ（SSE） |
+| POST | `/api/runs/:id/cancel` | 実行中止 |
+| GET | `/api/history` | 実行履歴一覧 |
+| GET | `/api/history/:id` | 実行履歴詳細（ログ含む） |
+
+## 注意・制限
+
+- ローカル利用向けです。`HOST=0.0.0.0` などで外部公開しないでください
+- ビルダーは `ansible.builtin.*` の抜粋 17 モジュールに対応しています。それ以外は YAML 直接編集を使ってください
+- ホストは 1 グループに 1 台の所属です（複数グループ所属やグループ変数は未対応）
+- `template` モジュールを使う場合、テンプレートは `playbooks/templates/` など `playbooks/` からの相対パスに置いてください（ファイル管理 UI はありません）
+- 対象 OS は Linux 系を想定（`apt` / `systemd` / `cron` など）。それ以外は YAML 直接編集で対応してください
