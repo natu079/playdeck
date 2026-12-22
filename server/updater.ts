@@ -362,6 +362,14 @@ async function runUpdateJob(): Promise<void> {
     { label: 'npm run build', command: 'npm', args: ['run', 'build'] },
   ];
 
+  if (!existsSync(join(ROOT, '.venv', 'bin', 'ansible-lint')) || !existsSync(join(ROOT, '.venv', 'bin', 'ansible-playbook'))) {
+    steps.splice(2, 0, {
+      label: 'scripts/setup-ansible.sh',
+      command: 'bash',
+      args: ['scripts/setup-ansible.sh'],
+    });
+  }
+
   try {
     for (const step of steps) {
       updateJob.step = step.label;

@@ -17,7 +17,7 @@ if ! .venv/bin/python -m pip --version >/dev/null 2>&1; then
   rm -f "$GET_PIP"
 fi
 
-echo "Installing ansible-core into .venv ..."
-.venv/bin/python -m pip install --quiet --upgrade ansible-core
+echo "Installing ansible-core and ansible-lint into .venv ..."
+.venv/bin/python -m pip install --quiet --upgrade ansible-core ansible-lint
 PYTHONWARNINGS=ignore .venv/bin/ansible-playbook --version | head -1
 echo "Done. ansible-playbook: $(pwd)/.venv/bin/ansible-playbook"

@@ -1,13 +1,24 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { fieldDefault, type ModuleDef } from '../shared/modules.ts';
 import { generatePlaybookYaml, isValidPlaybookName, validateTask } from '../shared/playbook.ts';
-import type { Params, Playbook, PlaybookSummary, PlaybookTask } from '../shared/types.ts';
+import type {
+  ImportablePlaybook,
+  Params,
+  Playbook,
+  PlaybookRevision,
+  PlaybookRevisionSummary,
+  PlaybookSummary,
+  PlaybookTask,
+} from '../shared/types.ts';
 import { InputError } from './errors.ts';
 import { getInventory } from './inventory.ts';
 import { getModuleDefs } from './moduleRegistry.ts';
 import { DATA_DIR, PLAYBOOKS_DIR, PLAYBOOKS_JSON } from './paths.ts';
+
+const REVISIONS_FILE = join(DATA_DIR, 'revisions.json');
+const MAX_REVISIONS = 20;
 
 async function atomicWrite(path: string, content: string): Promise<void> {
   const temp = `${path}.${process.pid}.tmp`;
@@ -68,6 +79,242 @@ export async function getPlaybook(id: string): Promise<Playbook> {
   const playbook = entries.find((entry) => entry.id === id);
   if (!playbook) throw new InputError('Playbook が見つかりません');
   return playbook;
+}
+
+// ---------------------------------------------------------------- revisions
+
+type RevisionMap = Record<string, PlaybookRevision[]>;
+
+async function loadRevisionMap(): Promise<RevisionMap> {
+  try {
+    const raw = await readFile(REVISIONS_FILE, 'utf8');
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as RevisionMap;
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      console.warn('[revisions] revisions.json を読み込めませんでした:', error);
+    }
+  }
+  return {};
+}
+
+async function saveRevisionMap(map: RevisionMap): Promise<void> {
+  await mkdir(DATA_DIR, { recursive: true });
+  await atomicWrite(REVISIONS_FILE, `${JSON.stringify(map, null, 2)}\n`);
+}
+
+function revisionOut(rev: Omit<PlaybookRevision, 'id' | 'savedAt'> & { savedAt?: string }): PlaybookRevision {
+  return {
+    id: randomUUID(),
+    savedAt: rev.savedAt ?? new Date().toISOString(),
+    name: rev.name,
+    target: rev.target,
+    become: rev.become,
+    mode: rev.mode,
+    taskCount: rev.tasks.length,
+    tasks: rev.tasks,
+    yaml: rev.yaml,
+  };
+}
+
+function summarizeRevision(rev: PlaybookRevision): PlaybookRevisionSummary {
+  return {
+    id: rev.id,
+    savedAt: rev.savedAt,
+    name: rev.name,
+    target: rev.target,
+    mode: rev.mode,
+    taskCount: rev.taskCount,
+  };
+}
+
+function playbookContentKey(playbook: Pick<Playbook, 'name' | 'target' | 'become' | 'mode' | 'tasks' | 'yaml'>): string {
+  return JSON.stringify({
+    name: playbook.name,
+    target: playbook.target,
+    become: playbook.become,
+    mode: playbook.mode,
+    tasks: playbook.tasks,
+    yaml: playbook.mode === 'yaml' ? playbook.yaml : '',
+  });
+}
+
+async function pushRevision(playbook: Playbook): Promise<void> {
+  const map = await loadRevisionMap();
+  const list = map[playbook.id] ?? [];
+  const latest = list[list.length - 1];
+  if (latest && playbookContentKey(latest) === playbookContentKey(playbook)) return;
+  list.push(
+    revisionOut({
+      name: playbook.name,
+      target: playbook.target,
+      become: playbook.become,
+      mode: playbook.mode,
+      taskCount: playbook.tasks.length,
+      tasks: playbook.tasks,
+      yaml: playbook.yaml,
+    }),
+  );
+  while (list.length > MAX_REVISIONS) list.shift();
+  map[playbook.id] = list;
+  await saveRevisionMap(map);
+}
+
+export async function listRevisions(id: string): Promise<PlaybookRevisionSummary[]> {
+  const entries = await loadPlaybooks();
+  if (!entries.some((entry) => entry.id === id)) throw new InputError('Playbook が見つかりません');
+  const map = await loadRevisionMap();
+  const list = map[id] ?? [];
+  return list
+    .slice()
+    .reverse()
+    .map(summarizeRevision);
+}
+
+export async function getRevision(id: string, revisionId: string): Promise<PlaybookRevision> {
+  const map = await loadRevisionMap();
+  const revision = (map[id] ?? []).find((item) => item.id === revisionId);
+  if (!revision) throw new InputError('履歴が見つかりません');
+  return revision;
+}
+
+export async function restoreRevision(id: string, revisionId: string): Promise<Playbook> {
+  const current = await getPlaybook(id);
+  const revision = await getRevision(id, revisionId);
+  const inventory = await getInventory();
+  const targetExists =
+    revision.target === 'all' ||
+    inventory.groups.some((group) => group.name === revision.target) ||
+    inventory.hosts.some((host) => host.name === revision.target);
+  return updatePlaybook(id, {
+    name: current.name,
+    target: targetExists ? revision.target : current.target,
+    become: revision.become,
+    mode: revision.mode,
+    tasks: revision.tasks,
+    yaml: revision.yaml,
+  });
+}
+
+// ---------------------------------------------------------------- import
+
+export function extractHostsFromYaml(yaml: string): string {
+  const match = /^\s*hosts:\s*([^#\r\n]+)/m.exec(yaml);
+  if (!match) return '';
+  let value = match[1].trim();
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  return value;
+}
+
+export async function listImportablePlaybooks(): Promise<ImportablePlaybook[]> {
+  const entries = await loadPlaybooks();
+  const known = new Set(entries.map((entry) => entry.name));
+  let names: string[] = [];
+  try {
+    names = await readdir(PLAYBOOKS_DIR);
+  } catch {
+    return [];
+  }
+  const result: ImportablePlaybook[] = [];
+  for (const file of names) {
+    if (!/\.ya?ml$/i.test(file)) continue;
+    const name = file.replace(/\.ya?ml$/i, '');
+    if (!isValidPlaybookName(name) || known.has(name)) continue;
+    try {
+      const info = await stat(join(PLAYBOOKS_DIR, file));
+      if (!info.isFile()) continue;
+      const content = await readFile(join(PLAYBOOKS_DIR, file), 'utf8');
+      result.push({
+        file,
+        name,
+        hosts: extractHostsFromYaml(content),
+        size: info.size,
+        modifiedAt: info.mtime.toISOString(),
+      });
+    } catch {
+      // 読めないファイルは無視
+    }
+  }
+  return result.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function validTargetOrAll(target: string, inventory: InventoryLike): string {
+  const exists =
+    target === 'all' ||
+    inventory.groups.some((group) => group.name === target) ||
+    inventory.hosts.some((host) => host.name === target);
+  return exists ? target : 'all';
+}
+
+interface InventoryLike {
+  groups: Array<{ name: string }>;
+  hosts: Array<{ name: string }>;
+}
+
+async function registerImportedPlaybook(input: { name: string; target: string; yaml: string }): Promise<Playbook> {
+  const entries = await loadPlaybooks();
+  const inventory = await getInventory();
+  const name = input.name.trim();
+  if (!name) throw new InputError('Playbook名を入力してください');
+  if (!isValidPlaybookName(name)) {
+    throw new InputError('Playbook名は半角英数字と _ - で入力してください（64文字まで）');
+  }
+  if (entries.some((entry) => entry.name === name)) {
+    throw new InputError(`Playbook名「${name}」は既に使われています`);
+  }
+  if (input.yaml.length > 512 * 1024) throw new InputError('YAML が大きすぎます');
+  if (input.yaml.trim() === '') throw new InputError('YAML を入力してください');
+  const yaml = input.yaml.endsWith('\n') ? input.yaml : `${input.yaml}\n`;
+  const now = new Date().toISOString();
+  const playbook: Playbook = {
+    id: randomUUID(),
+    name,
+    target: validTargetOrAll(input.target, inventory),
+    become: /^[ \t]*become:\s*true\s*$/m.test(yaml),
+    mode: 'yaml',
+    tasks: [],
+    yaml,
+    createdAt: now,
+    updatedAt: now,
+  };
+  entries.push(playbook);
+  await writePlaybookFile(playbook);
+  await savePlaybooks(entries);
+  return playbook;
+}
+
+export async function importPlaybookFile(file: unknown): Promise<Playbook> {
+  if (typeof file !== 'string' || file.trim() === '') throw new InputError('ファイル名が指定されていません');
+  const fileName = basename(file.trim());
+  const name = fileName.replace(/\.ya?ml$/i, '');
+  if (!isValidPlaybookName(name)) throw new InputError('ファイル名を Playbook名として使えません');
+  const importable = await listImportablePlaybooks();
+  if (!importable.some((item) => item.file === fileName)) {
+    throw new InputError('取り込めるファイルが見つかりません（既に取り込み済みか、ファイルがありません）');
+  }
+  const yaml = await readFile(join(PLAYBOOKS_DIR, fileName), 'utf8');
+  return registerImportedPlaybook({
+    name,
+    target: extractHostsFromYaml(yaml),
+    yaml,
+  });
+}
+
+export async function importPlaybookContent(input: unknown): Promise<Playbook> {
+  if (!input || typeof input !== 'object') throw new InputError('入力が不正です');
+  const body = input as Record<string, unknown>;
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const yaml = typeof body.yaml === 'string' ? body.yaml : '';
+  const rawTarget = typeof body.target === 'string' ? body.target.trim() : '';
+  const target = rawTarget || extractHostsFromYaml(yaml) || 'all';
+  return registerImportedPlaybook({ name, target, yaml });
 }
 
 export async function createPlaybook(input?: unknown): Promise<Playbook> {
@@ -291,6 +538,9 @@ export async function updatePlaybook(id: string, input: unknown): Promise<Playbo
     updatedAt: new Date().toISOString(),
   };
 
+  if (playbookContentKey(current) !== playbookContentKey(updated)) {
+    await pushRevision(current);
+  }
   entries[index] = updated;
   await writePlaybookFile(updated);
   if (current.name !== name) {
@@ -307,9 +557,39 @@ export async function deletePlaybook(id: string): Promise<void> {
   const [removed] = entries.splice(index, 1);
   await unlink(playbookPath(removed.name)).catch(() => {});
   await savePlaybooks(entries);
+  const map = await loadRevisionMap();
+  if (map[id]) {
+    delete map[id];
+    await saveRevisionMap(map);
+  }
 }
 
 export async function findPlaybooksUsingTarget(targetName: string): Promise<string[]> {
   const entries = await loadPlaybooks();
   return entries.filter((entry) => entry.target === targetName).map((entry) => entry.name);
+}
+
+export async function renamePlaybookTarget(oldName: string, newName: string): Promise<number> {
+  const entries = await loadPlaybooks();
+  let changed = 0;
+  for (const entry of entries) {
+    if (entry.target !== oldName) continue;
+    entry.target = newName;
+    if (entry.mode === 'builder') {
+      const names = entry.tasks.map((task) => task.module);
+      const defs = await getModuleDefs(names);
+      entry.yaml = generatePlaybookYaml(entry, (moduleName) => defs[moduleName]);
+    } else {
+      entry.yaml = entry.yaml.replace(
+        /^(\s*hosts:\s*)(["']?)([^"'#\r\n]+)(\2)(.*)$/m,
+        (match, prefix, quote, value, _q, suffix) =>
+          value.trim() === oldName ? `${prefix}${quote}${newName}${quote}${suffix}` : match,
+      );
+    }
+    entry.updatedAt = new Date().toISOString();
+    await writePlaybookFile(entry);
+    changed += 1;
+  }
+  if (changed > 0) await savePlaybooks(entries);
+  return changed;
 }

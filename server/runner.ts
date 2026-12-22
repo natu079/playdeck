@@ -6,6 +6,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import type {
   HistorySummary,
+  Inventory,
+  InventoryHost,
   RunKind,
   RunLogChunk,
   RunRecord,
@@ -17,8 +19,11 @@ import { InputError } from './errors.ts';
 import { findHost, getInventory, writeInventoryYaml } from './inventory.ts';
 import { DATA_DIR, HISTORY_FILE, INVENTORY_YAML, ROOT, RUNS_DIR } from './paths.ts';
 import { getPlaybook, playbookPath, writePlaybookFile } from './playbooks.ts';
+import { defaultSshKeyCandidates, expandHome, startSshAgentWithKeys, type SshAgentSession } from './sshAgent.ts';
 
-const MAX_HISTORY = 80;
+const MAX_HISTORY = 200;
+
+const TAG_RE = /^[A-Za-z0-9_.:,\s-]{0,200}$/;
 
 interface ActiveRun {
   id: string;
@@ -36,7 +41,9 @@ interface ActiveRun {
   child: ChildProcessWithoutNullStreams | null;
   cancelled: boolean;
   finished: boolean;
-  varsPath: string | null;
+  cleanupPaths: string[];
+  agent: SshAgentSession | null;
+  extraEnv: NodeJS.ProcessEnv;
   error?: string;
 }
 
@@ -50,6 +57,7 @@ interface AnsibleInfo {
 }
 
 let cachedAnsible: AnsibleInfo | null = null;
+let cachedStatus: StatusResponse | null = null;
 
 function candidateBinaries(): string[] {
   const candidates: string[] = [];
@@ -60,9 +68,32 @@ function candidateBinaries(): string[] {
   return [...new Set(candidates)];
 }
 
+function findLintStatus(): { available: boolean; binary: string } {
+  const candidates: string[] = [];
+  if (process.env.ANSIBLE_LINT) candidates.push(process.env.ANSIBLE_LINT);
+  const local = join(ROOT, '.venv', 'bin', 'ansible-lint');
+  if (existsSync(local)) candidates.push(local);
+  candidates.push('ansible-lint');
+  const env = { ...process.env, PYTHONWARNINGS: 'ignore', NO_COLOR: '1' };
+  for (const binary of candidates) {
+    const result = spawnSync(binary, ['--version'], { encoding: 'utf8', env, timeout: 8000 });
+    if (!result.error && result.status === 0) return { available: true, binary };
+    if (binary.includes('/') && existsSync(binary)) {
+      // .venv 内にある実体は存在するが起動できない場合もここで終了
+      return { available: false, binary };
+    }
+  }
+  return { available: false, binary: candidates[0] };
+}
+
 export function getAnsibleStatus(): StatusResponse {
+  if (hasCachedStatus()) return cachedStatus as StatusResponse;
+  const lint = findLintStatus();
+
   if (cachedAnsible) {
-    return { ansible: { available: true, ...cachedAnsible } };
+    const status: StatusResponse = { ansible: { available: true, ...cachedAnsible }, lint };
+    cachedStatus = status;
+    return status;
   }
 
   const env = { ...process.env, PYTHONWARNINGS: 'ignore' };
@@ -70,11 +101,7 @@ export function getAnsibleStatus(): StatusResponse {
 
   for (const binary of candidateBinaries()) {
     tried.push(binary);
-    const result = spawnSync(binary, ['--version'], {
-      encoding: 'utf8',
-      env,
-      timeout: 8000,
-    });
+    const result = spawnSync(binary, ['--version'], { encoding: 'utf8', env, timeout: 8000 });
     if (result.error || result.status !== 0) continue;
     const stdout = result.stdout ?? '';
     const match = stdout.match(/\[([^\]]+)\]/);
@@ -85,16 +112,21 @@ export function getAnsibleStatus(): StatusResponse {
       version = stdout.split('\n')[0].trim();
     }
     cachedAnsible = { binary, version };
-    return { ansible: { available: true, ...cachedAnsible } };
+    const status: StatusResponse = { ansible: { available: true, ...cachedAnsible }, lint };
+    cachedStatus = status;
+    return status;
   }
 
-  return {
-    ansible: {
-      available: false,
-      binary: tried[0] ?? 'ansible-playbook',
-      version: null,
-    },
+  const status: StatusResponse = {
+    ansible: { available: false, binary: tried[0] ?? 'ansible-playbook', version: null },
+    lint,
   };
+  cachedStatus = status;
+  return status;
+}
+
+function hasCachedStatus(): boolean {
+  return cachedStatus !== null;
 }
 
 // ---------------------------------------------------------------- history
@@ -194,8 +226,22 @@ function makeRun(
     child: null,
     cancelled: false,
     finished: false,
-    varsPath: null,
+    cleanupPaths: [],
+    agent: null,
+    extraEnv: {},
   };
+}
+
+function cleanupRunResources(run: ActiveRun): void {
+  for (const path of run.cleanupPaths) {
+    void unlink(path).catch(() => {});
+  }
+  run.cleanupPaths = [];
+  if (run.agent) {
+    const agent = run.agent;
+    run.agent = null;
+    void agent.cleanup().catch(() => {});
+  }
 }
 
 function finalize(run: ActiveRun, status: RunStatus, exitCode: number | null): void {
@@ -207,9 +253,7 @@ function finalize(run: ActiveRun, status: RunStatus, exitCode: number | null): v
   const finishedAt = new Date().toISOString();
   const durationMs = Date.now() - run.startedAtMs;
 
-  if (run.varsPath) {
-    void unlink(run.varsPath).catch(() => {});
-  }
+  cleanupRunResources(run);
 
   broadcast(run, 'done', { status, exitCode, durationMs });
   for (const res of run.listeners) {
@@ -235,46 +279,49 @@ function finalize(run: ActiveRun, status: RunStatus, exitCode: number | null): v
   appendHistory(entry);
 }
 
+function addOutput(run: ActiveRun, stream: RunLogChunk['stream'], text: string): void {
+  const item: RunLogChunk = { stream, text };
+  run.output.push(item);
+  broadcast(run, 'line', item);
+}
+
 function launchRun(run: ActiveRun, binary: string, args: string[], cwd: string): string {
   activeRuns.set(run.id, run);
 
   const env = ansibleEnv({
     ANSIBLE_NOCOLOR: '1',
     ANSIBLE_PYTHON_INTERPRETER: 'auto_silent',
+    NO_COLOR: '1',
+    ...run.extraEnv,
   });
 
   let child: ChildProcessWithoutNullStreams;
   try {
     child = spawn(binary, args, { cwd, env });
   } catch (error) {
-    const message = `ansible-playbook の起動に失敗しました: ${error instanceof Error ? error.message : String(error)}`;
+    const message = `${binary} の起動に失敗しました: ${error instanceof Error ? error.message : String(error)}`;
     run.error = message;
-    const chunk: RunLogChunk = { stream: 'stderr', text: `${message}\n` };
-    run.output.push(chunk);
-    broadcast(run, 'line', chunk);
+    addOutput(run, 'stderr', `${message}\n`);
     finalize(run, 'error', null);
     return run.id;
   }
 
   run.child = child;
+  child.stdin.on('error', () => {});
   child.stdin.end();
 
   const onData = (stream: RunLogChunk['stream']) => (chunk: Buffer) => {
     if (run.finished) return;
-    const item: RunLogChunk = { stream, text: chunk.toString('utf8') };
-    run.output.push(item);
-    broadcast(run, 'line', item);
+    addOutput(run, stream, chunk.toString('utf8'));
   };
   child.stdout.on('data', onData('stdout'));
   child.stderr.on('data', onData('stderr'));
 
   child.on('error', (error) => {
     if (run.finished) return;
-    const message = `ansible-playbook の起動に失敗しました: ${error.message}`;
+    const message = `${binary} の起動に失敗しました: ${error.message}`;
     run.error = message;
-    const chunk: RunLogChunk = { stream: 'stderr', text: `${message}\n` };
-    run.output.push(chunk);
-    broadcast(run, 'line', chunk);
+    addOutput(run, 'stderr', `${message}\n`);
     finalize(run, 'error', null);
   });
 
@@ -291,6 +338,14 @@ function launchRun(run: ActiveRun, binary: string, args: string[], cwd: string):
   return run.id;
 }
 
+function failRunBeforeLaunch(run: ActiveRun, message: string): string {
+  activeRuns.set(run.id, run);
+  run.error = message;
+  addOutput(run, 'stderr', `${message}\n`);
+  finalize(run, 'failed', null);
+  return run.id;
+}
+
 function ensureAnsibleAvailable(): AnsibleInfo {
   const ansible = getAnsibleStatus().ansible;
   if (!ansible.available) {
@@ -301,10 +356,62 @@ function ensureAnsibleAvailable(): AnsibleInfo {
   return { binary: ansible.binary, version: ansible.version };
 }
 
+function ensureLintAvailable(): string {
+  const lint = getAnsibleStatus().lint;
+  if (!lint?.available) {
+    throw new InputError('ansible-lint が見つかりません。.venv/bin/pip install ansible-lint でインストールしてください');
+  }
+  return lint.binary;
+}
+
+function hostsForTarget(inventory: Inventory, target: string): InventoryHost[] {
+  if (target === 'all') return inventory.hosts;
+  if (inventory.groups.some((group) => group.name === target)) {
+    return inventory.hosts.filter((host) => host.groups.includes(target));
+  }
+  const host = inventory.hosts.find((item) => item.name === target);
+  return host ? [host] : [];
+}
+
+function sshKeyCandidates(hosts: InventoryHost[]): string[] {
+  const keys = [
+    ...new Set(
+      hosts
+        .filter((host) => host.connection === 'ssh' && host.keyFile)
+        .map((host) => expandHome(host.keyFile as string))
+        .filter((path) => existsSync(path)),
+    ),
+  ];
+  if (keys.length > 0) return keys;
+  return defaultSshKeyCandidates();
+}
+
+async function prepareSshAgent(run: ActiveRun, passphrase: string, hosts: InventoryHost[], dir: string): Promise<string | null> {
+  try {
+    const agent = await startSshAgentWithKeys(passphrase, sshKeyCandidates(hosts), dir);
+    run.agent = agent;
+    return agent.socketPath;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    failRunBeforeLaunch(run, `${message}\n`);
+    return null;
+  }
+}
+
+async function writeVarsFile(run: ActiveRun, dir: string, vars: Record<string, string>): Promise<string> {
+  const path = join(dir, 'vars.json');
+  await writeFile(path, JSON.stringify(vars), { mode: 0o600 });
+  run.cleanupPaths.push(path);
+  return path;
+}
+
 async function createPingRun(input: unknown): Promise<{ id: string }> {
   const body = input as Record<string, unknown>;
   const hostName = typeof body.hostName === 'string' ? body.hostName.trim() : '';
   if (!hostName) throw new InputError('ホスト名が指定されていません');
+  const checkBecome = body.checkBecome === true;
+  const becomePassword = typeof body.becomePassword === 'string' ? body.becomePassword : '';
+  const sshPassphrase = typeof body.sshPassphrase === 'string' ? body.sshPassphrase : '';
 
   const inventory = await getInventory();
   const host = findHost(inventory, hostName);
@@ -316,28 +423,82 @@ async function createPingRun(input: unknown): Promise<{ id: string }> {
   const run = makeRun('ping', host.name, { hostName: host.name });
   const dir = join(RUNS_DIR, run.id);
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  const pingPlaybook = join(dir, 'playbook.yml');
+
+  const tasks = [
+    '    - name: ping',
+    '      ansible.builtin.ping: {}',
+    '    - name: Python 確認',
+    '      ansible.builtin.shell:',
+    '        cmd: "python3 --version 2>&1 || python --version 2>&1 || true"',
+    '      register: python_check',
+    '      changed_when: false',
+    '    - name: Python バージョン表示',
+    '      ansible.builtin.debug:',
+    '        msg: "Python: {{ python_check.stdout | default(\'見つかりません\') }}"',
+  ];
+  if (checkBecome) {
+    tasks.push(
+      '    - name: sudo 確認 (become)',
+      '      ansible.builtin.command:',
+      '        cmd: "true"',
+      '      become: true',
+      '      changed_when: false',
+    );
+  }
   const yaml = [
     '---',
     `- name: ${JSON.stringify(`接続確認: ${host.name}`)}`,
     '  hosts: all',
     '  gather_facts: false',
     '  tasks:',
-    '    - name: ping',
-    '      ansible.builtin.ping: {}',
+    ...tasks,
     '',
   ].join('\n');
+  const pingPlaybook = join(dir, 'playbook.yml');
   await writeFile(pingPlaybook, yaml, { mode: 0o600 });
 
+  let socketPath: string | null = null;
+  if (sshPassphrase !== '') {
+    socketPath = await prepareSshAgent(run, sshPassphrase, [host], dir);
+    if (socketPath === null) return { id: run.id };
+    run.extraEnv.SSH_AUTH_SOCK = socketPath;
+  }
+
   const args = ['-i', INVENTORY_YAML, pingPlaybook, '--limit', host.name];
+  if (checkBecome && becomePassword !== '') {
+    const varsPath = await writeVarsFile(run, dir, { ansible_become_password: becomePassword });
+    args.push('-e', `@${varsPath}`);
+  }
   const id = launchRun(run, ansible.binary, args, dir);
   return { id };
+}
+
+function validateLimit(value: unknown, inventory: Inventory): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string') throw new InputError('対象の絞り込みが不正です');
+  const limit = value.trim();
+  if (limit === '') return undefined;
+  const exists =
+    limit === 'all' ||
+    inventory.groups.some((group) => group.name === limit) ||
+    inventory.hosts.some((host) => host.name === limit);
+  if (!exists) throw new InputError('対象の絞り込み（グループまたはホスト）が存在しません');
+  return limit;
+}
+
+function validateTags(value: unknown, label: string): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') throw new InputError(`${label}が不正です`);
+  const trimmed = value.trim();
+  if (trimmed === '') return undefined;
+  if (!TAG_RE.test(trimmed)) throw new InputError(`${label}は半角英数字と _ . : , - で入力してください`);
+  return trimmed;
 }
 
 async function createPlaybookRun(input: unknown): Promise<{ id: string }> {
   const body = input as Record<string, unknown>;
   const kind = body.kind;
-  if (kind !== 'syntax' && kind !== 'check' && kind !== 'apply') {
+  if (kind !== 'syntax' && kind !== 'lint' && kind !== 'check' && kind !== 'apply') {
     throw new InputError('実行種別が不正です');
   }
   const playbookId = typeof body.playbookId === 'string' ? body.playbookId : '';
@@ -346,6 +507,16 @@ async function createPlaybookRun(input: unknown): Promise<{ id: string }> {
   const playbook = await getPlaybook(playbookId);
   const inventory = await getInventory();
   const ansible = ensureAnsibleAvailable();
+  const lintBinary = kind === 'lint' ? ensureLintAvailable() : null;
+
+  const limit = validateLimit(body.limit, inventory);
+  const tags = validateTags(body.tags, '実行タグ');
+  const skipTags = validateTags(body.skipTags, '除外タグ');
+  const becomePassword = typeof body.becomePassword === 'string' ? body.becomePassword : '';
+  const vaultPassword = typeof body.vaultPassword === 'string' ? body.vaultPassword : '';
+  const sshPassphrase = typeof body.sshPassphrase === 'string' ? body.sshPassphrase : '';
+  const extraVarsRaw = typeof body.extraVars === 'string' ? body.extraVars : '';
+  if (extraVarsRaw.length > 64 * 1024) throw new InputError('追加変数が大きすぎます（64KBまで）');
 
   await writePlaybookFile(playbook);
   await writeInventoryYaml(inventory);
@@ -357,24 +528,52 @@ async function createPlaybookRun(input: unknown): Promise<{ id: string }> {
   const dir = join(RUNS_DIR, run.id);
   await mkdir(dir, { recursive: true, mode: 0o700 });
 
-  let varsPath: string | null = null;
-  const becomePassword = typeof body.becomePassword === 'string' ? body.becomePassword : '';
-  if (kind !== 'syntax' && becomePassword !== '') {
-    varsPath = join(dir, 'vars.json');
-    await writeFile(varsPath, JSON.stringify({ ansible_become_password: becomePassword }), {
-      mode: 0o600,
-    });
-    run.varsPath = varsPath;
+  const fileArgs: string[] = ['-i', INVENTORY_YAML, playbookPath(playbook.name)];
+
+  if (kind === 'lint') {
+    const args = ['--nocolor', playbookPath(playbook.name)];
+    const id = launchRun(run, lintBinary as string, args, ROOT);
+    return { id };
   }
 
-  const args = ['-i', INVENTORY_YAML, playbookPath(playbook.name)];
   if (kind === 'syntax') {
-    args.push('--syntax-check');
-  } else {
-    args.push('--diff');
-    if (kind === 'check') args.push('--check');
+    const args = [...fileArgs, '--syntax-check'];
+    const id = launchRun(run, ansible.binary, args, dir);
+    return { id };
   }
-  if (varsPath) args.push('-e', `@${varsPath}`);
+
+  if (sshPassphrase !== '') {
+    const targetHosts = hostsForTarget(inventory, limit ?? playbook.target);
+    const hosts = targetHosts.length > 0 ? targetHosts : inventory.hosts;
+    const socketPath = await prepareSshAgent(run, sshPassphrase, hosts, dir);
+    if (socketPath === null) return { id: run.id };
+    run.extraEnv.SSH_AUTH_SOCK = socketPath;
+  }
+
+  const args = [...fileArgs, '--diff'];
+  if (kind === 'check') args.push('--check');
+  if (limit) args.push('--limit', limit);
+  if (tags) args.push('--tags', tags);
+  if (skipTags) args.push('--skip-tags', skipTags);
+
+  if (becomePassword !== '') {
+    const varsPath = await writeVarsFile(run, dir, { ansible_become_password: becomePassword });
+    args.push('-e', `@${varsPath}`);
+  }
+  if (extraVarsRaw.trim() !== '') {
+    const extraPath = join(dir, 'extra_vars.yml');
+    await writeFile(extraPath, extraVarsRaw.endsWith('\n') ? extraVarsRaw : `${extraVarsRaw}\n`, {
+      mode: 0o600,
+    });
+    run.cleanupPaths.push(extraPath);
+    args.push('-e', `@${extraPath}`);
+  }
+  if (vaultPassword !== '') {
+    const vaultPath = join(dir, 'vault-pass.txt');
+    await writeFile(vaultPath, `${vaultPassword}\n`, { mode: 0o600 });
+    run.cleanupPaths.push(vaultPath);
+    args.push('--vault-password-file', vaultPath);
+  }
 
   const id = launchRun(run, ansible.binary, args, dir);
   return { id };
@@ -384,7 +583,9 @@ export async function createRun(input: unknown): Promise<{ id: string }> {
   if (!input || typeof input !== 'object') throw new InputError('リクエストが不正です');
   const kind = (input as Record<string, unknown>).kind;
   if (kind === 'ping') return createPingRun(input);
-  if (kind === 'syntax' || kind === 'check' || kind === 'apply') return createPlaybookRun(input);
+  if (kind === 'syntax' || kind === 'lint' || kind === 'check' || kind === 'apply') {
+    return createPlaybookRun(input);
+  }
   throw new InputError('実行種別が不正です');
 }
 

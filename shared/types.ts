@@ -5,16 +5,21 @@ export type ConnectionType = 'local' | 'ssh';
 
 export interface InventoryGroup {
   name: string;
+  /** Raw YAML lines: "key: value" (one per line). */
+  vars?: string;
 }
 
 export interface InventoryHost {
   name: string;
-  group: string;
+  groups: string[];
   connection: ConnectionType;
   address?: string;
   user?: string;
   port?: number;
   keyFile?: string;
+  proxyJump?: string;
+  /** Raw YAML lines: "key: value" (one per line). */
+  vars?: string;
 }
 
 export interface Inventory {
@@ -77,7 +82,22 @@ export interface PlaybookInput {
   yaml: string;
 }
 
-export type RunKind = 'syntax' | 'check' | 'apply' | 'ping';
+export interface PlaybookRevisionSummary {
+  id: string;
+  savedAt: string;
+  name: string;
+  target: string;
+  mode: PlaybookMode;
+  taskCount: number;
+}
+
+export interface PlaybookRevision extends PlaybookRevisionSummary {
+  become: boolean;
+  tasks: PlaybookTask[];
+  yaml: string;
+}
+
+export type RunKind = 'syntax' | 'lint' | 'check' | 'apply' | 'ping';
 export type RunStatus = 'success' | 'failed' | 'cancelled' | 'error';
 
 export interface RunLogChunk {
@@ -108,6 +128,10 @@ export interface StatusResponse {
     available: boolean;
     binary: string;
     version: string | null;
+  };
+  lint?: {
+    available: boolean;
+    binary: string;
   };
 }
 
@@ -159,4 +183,36 @@ export interface UpdateDoneEvent {
   error: string | null;
   restarting: boolean;
   durationMs: number | null;
+}
+
+export interface KnownHostKey {
+  type: string;
+  fingerprint: string;
+  bits: string;
+  trusted: boolean;
+}
+
+export interface KnownHostScan {
+  host: string;
+  address: string;
+  port: number;
+  keys: KnownHostKey[];
+}
+
+export interface ImportablePlaybook {
+  file: string;
+  name: string;
+  hosts: string;
+  size: number;
+  modifiedAt: string;
+}
+
+export interface InventoryImportResult {
+  inventory: Inventory;
+  imported: { groups: number; hosts: number };
+}
+
+export interface LintStatus {
+  available: boolean;
+  binary: string;
 }

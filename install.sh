@@ -247,7 +247,7 @@ if [ "$UPDATE" -eq 1 ]; then
       echo "[dry-run] skip git pull"
     fi
     echo "[dry-run] npm install"
-    echo "[dry-run] bash scripts/setup-ansible.sh (if .venv is missing)"
+    echo "[dry-run] bash scripts/setup-ansible.sh (if .venv or ansible-lint is missing)"
     echo "[dry-run] npm run build"
     if [ "$MODE" = "system" ]; then
       echo "[dry-run] sudo systemctl restart $SERVICE_NAME.service"
@@ -272,7 +272,7 @@ if [ "$UPDATE" -eq 1 ]; then
 
   echo "[2/4] Updating dependencies..."
   as_service_user npm install
-  if [ ! -x "$PROJECT_DIR/.venv/bin/ansible-playbook" ]; then
+  if [ ! -x "$PROJECT_DIR/.venv/bin/ansible-playbook" ] || [ ! -x "$PROJECT_DIR/.venv/bin/ansible-lint" ]; then
     as_service_user bash "$PROJECT_DIR/scripts/setup-ansible.sh"
   fi
 

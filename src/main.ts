@@ -1,5 +1,5 @@
 import './style.css';
-import type { ModuleDef, ModuleField, ModuleSummary } from '../shared/modules.ts';
+import { moduleCaution, type ModuleDef, type ModuleField, type ModuleSummary } from '../shared/modules.ts';
 import {
   createTask,
   generatePlaybookYaml,
@@ -9,11 +9,16 @@ import {
 } from '../shared/playbook.ts';
 import type {
   HistorySummary,
+  ImportablePlaybook,
   Inventory,
   InventoryHost,
+  InventoryImportResult,
+  KnownHostScan,
   Playbook,
   PlaybookInput,
   PlaybookMode,
+  PlaybookRevision,
+  PlaybookRevisionSummary,
   PlaybookSummary,
   PlaybookTask,
   RunKind,
@@ -91,13 +96,15 @@ const STATUS_LABELS: Record<string, string> = {
 
 const KIND_LABELS: Record<RunKind, string> = {
   syntax: '構文',
+  lint: 'Lint',
   check: 'チェック',
   apply: '実行',
   ping: '接続テスト',
 };
 
-const RUN_TITLES: Record<'syntax' | 'check' | 'apply', string> = {
+const RUN_TITLES: Record<'syntax' | 'lint' | 'check' | 'apply', string> = {
   syntax: '構文チェック',
+  lint: 'Lint',
   check: 'チェック実行',
   apply: '実行',
 };
@@ -117,6 +124,7 @@ const els = {
   viewPlaybooks: byId('view-playbooks'),
 
   addHostBtn: byId<HTMLButtonElement>('add-host-btn'),
+  importInventoryBtn: byId<HTMLButtonElement>('import-inventory-btn'),
   groupTotal: byId('group-total'),
   groupList: byId('group-list'),
   groupForm: byId<HTMLFormElement>('group-form'),
@@ -127,6 +135,7 @@ const els = {
   hostList: byId('host-list'),
 
   pingTitle: byId('ping-title'),
+  pingBecomeCheck: byId<HTMLInputElement>('ping-become-check'),
   pingBadge: byId('ping-badge'),
   pingCancel: byId<HTMLButtonElement>('ping-cancel'),
   pingOutput: byId('ping-output'),
@@ -134,6 +143,7 @@ const els = {
   pbListScreen: byId('pb-list-screen'),
   pbEditorScreen: byId('pb-editor-screen'),
   newPlaybookBtn: byId<HTMLButtonElement>('new-playbook-btn'),
+  importPlaybookBtn: byId<HTMLButtonElement>('import-playbook-btn'),
   playbookList: byId('playbook-list'),
   pbEmpty: byId('pb-empty'),
   pbListHead: byId('pb-list-head'),
@@ -145,6 +155,7 @@ const els = {
   pbFileName: byId('pb-file-name'),
   pbSaveState: byId('pb-save-state'),
   pbSaveBtn: byId<HTMLButtonElement>('pb-save-btn'),
+  pbHistoryBtn: byId<HTMLButtonElement>('pb-history-btn'),
   pbDeleteBtn: byId<HTMLButtonElement>('pb-delete-btn'),
   pbTarget: byId<HTMLSelectElement>('pb-target'),
   pbBecome: byId<HTMLInputElement>('pb-become'),
@@ -164,7 +175,13 @@ const els = {
 
   runTargetLabel: byId('run-target-label'),
   runPassword: byId<HTMLInputElement>('run-password'),
+  runLimit: byId<HTMLSelectElement>('run-limit'),
+  runTags: byId<HTMLInputElement>('run-tags'),
+  runSkipTags: byId<HTMLInputElement>('run-skip-tags'),
+  runVaultPassword: byId<HTMLInputElement>('run-vault-password'),
+  runExtraVars: byId<HTMLTextAreaElement>('run-extra-vars'),
   syntaxBtn: byId<HTMLButtonElement>('syntax-btn'),
+  lintBtn: byId<HTMLButtonElement>('lint-btn'),
   checkBtn: byId<HTMLButtonElement>('check-btn'),
   applyBtn: byId<HTMLButtonElement>('apply-btn'),
   pbError: byId('pb-error'),
@@ -175,21 +192,29 @@ const els = {
   yamlPreview: byId('yaml-preview'),
   consoleTitle: byId('console-title'),
   consoleBadge: byId('console-badge'),
+  applyFromCheckBtn: byId<HTMLButtonElement>('apply-from-check-btn'),
   runCancelBtn: byId<HTMLButtonElement>('run-cancel-btn'),
+  consoleSearch: byId<HTMLInputElement>('console-search'),
+  consoleCopyBtn: byId<HTMLButtonElement>('console-copy-btn'),
+  consoleDownloadBtn: byId<HTMLButtonElement>('console-download-btn'),
+  runSummary: byId('run-summary'),
   consoleOutput: byId('console-output'),
   historyList: byId('history-list'),
+  historySearch: byId<HTMLInputElement>('history-search'),
 
   hostDialog: byId<HTMLDialogElement>('host-dialog'),
   hostForm: byId<HTMLFormElement>('host-form'),
   hostDialogTitle: byId('host-dialog-title'),
   hostCancelX: byId<HTMLButtonElement>('host-cancel-x'),
   hostName: byId<HTMLInputElement>('host-name'),
-  hostGroup: byId<HTMLSelectElement>('host-group'),
+  hostGroups: byId('host-groups'),
   hostConnection: byId<HTMLSelectElement>('host-connection'),
   hostAddress: byId<HTMLInputElement>('host-address'),
   hostUser: byId<HTMLInputElement>('host-user'),
   hostPort: byId<HTMLInputElement>('host-port'),
   hostKeyfile: byId<HTMLInputElement>('host-keyfile'),
+  hostProxyJump: byId<HTMLInputElement>('host-proxy-jump'),
+  hostVars: byId<HTMLTextAreaElement>('host-vars'),
   localHint: byId('local-hint'),
   hostError: byId('host-error'),
   hostCancelBtn: byId<HTMLButtonElement>('host-cancel-btn'),
@@ -223,6 +248,59 @@ const els = {
   sudoCancelBtn: byId<HTMLButtonElement>('sudo-cancel-btn'),
   sudoPassword: byId<HTMLInputElement>('sudo-password'),
   sudoError: byId('sudo-error'),
+  sudoDialogTitle: byId('sudo-dialog-title'),
+  sudoLead: byId('sudo-lead'),
+  sudoPasswordLabel: byId('sudo-password-label'),
+  sudoHint: byId('sudo-hint'),
+  sudoRetryBtn: byId<HTMLButtonElement>('sudo-retry-btn'),
+
+  groupVarsDialog: byId<HTMLDialogElement>('group-vars-dialog'),
+  groupVarsForm: byId<HTMLFormElement>('group-vars-form'),
+  groupVarsName: byId('group-vars-name'),
+  groupVarsText: byId<HTMLTextAreaElement>('group-vars-text'),
+  groupVarsError: byId('group-vars-error'),
+  groupVarsCloseX: byId<HTMLButtonElement>('group-vars-close-x'),
+  groupVarsCancelBtn: byId<HTMLButtonElement>('group-vars-cancel-btn'),
+  groupVarsSaveBtn: byId<HTMLButtonElement>('group-vars-save-btn'),
+
+  hostkeyDialog: byId<HTMLDialogElement>('hostkey-dialog'),
+  hostkeyTitle: byId('hostkey-title'),
+  hostkeyTarget: byId('hostkey-target'),
+  hostkeyList: byId('hostkey-list'),
+  hostkeyError: byId('hostkey-error'),
+  hostkeyCloseX: byId<HTMLButtonElement>('hostkey-close-x'),
+  hostkeyCloseBtn: byId<HTMLButtonElement>('hostkey-close-btn'),
+  hostkeyTrustBtn: byId<HTMLButtonElement>('hostkey-trust-btn'),
+
+  inventoryImportDialog: byId<HTMLDialogElement>('inventory-import-dialog'),
+  inventoryImportForm: byId<HTMLFormElement>('inventory-import-form'),
+  inventoryImportFile: byId<HTMLInputElement>('inventory-import-file'),
+  inventoryImportText: byId<HTMLTextAreaElement>('inventory-import-text'),
+  inventoryImportReplace: byId<HTMLInputElement>('inventory-import-replace'),
+  inventoryImportError: byId('inventory-import-error'),
+  inventoryImportCloseX: byId<HTMLButtonElement>('inventory-import-close-x'),
+  inventoryImportCancelBtn: byId<HTMLButtonElement>('inventory-import-cancel-btn'),
+  inventoryImportSubmit: byId<HTMLButtonElement>('inventory-import-submit'),
+
+  playbookImportDialog: byId<HTMLDialogElement>('playbook-import-dialog'),
+  playbookImportForm: byId<HTMLFormElement>('playbook-import-form'),
+  playbookImportCloseX: byId<HTMLButtonElement>('playbook-import-close-x'),
+  playbookImportCancelBtn: byId<HTMLButtonElement>('playbook-import-cancel-btn'),
+  importableList: byId('importable-list'),
+  importPlaybookName: byId<HTMLInputElement>('import-playbook-name'),
+  importPlaybookTarget: byId<HTMLSelectElement>('import-playbook-target'),
+  importPlaybookFile: byId<HTMLInputElement>('import-playbook-file'),
+  importPlaybookYaml: byId<HTMLTextAreaElement>('import-playbook-yaml'),
+  playbookImportError: byId('playbook-import-error'),
+  playbookImportSubmit: byId<HTMLButtonElement>('playbook-import-submit'),
+
+  revisionsDialog: byId<HTMLDialogElement>('revisions-dialog'),
+  revisionsCloseX: byId<HTMLButtonElement>('revisions-close-x'),
+  revisionsCloseBtn: byId<HTMLButtonElement>('revisions-close-btn'),
+  revisionsList: byId('revisions-list'),
+  revisionsDiffTitle: byId('revisions-diff-title'),
+  revisionsDiff: byId('revisions-diff'),
+  revisionsRestoreBtn: byId<HTMLButtonElement>('revisions-restore-btn'),
 };
 
 const hostSshFields = Array.from(document.querySelectorAll<HTMLElement>('#host-form .ssh-only'));
@@ -242,6 +320,25 @@ let pingRunning = false;
 let pingRunId: string | null = null;
 let pingToken: object | null = null;
 let pingLogText = '';
+let pingBecomePassword = '';
+let currentSshPassphrase = '';
+
+let consoleQuery = '';
+let historyQuery = '';
+let lintAvailable = false;
+let runLimitValue = '';
+let credentialMode: 'sudo' | 'passphrase' = 'sudo';
+let credentialContext:
+  | { type: 'playbook'; kind: 'check' | 'apply' }
+  | { type: 'ping'; hostName: string }
+  | null = null;
+
+let knownHostDialogHost: string | null = null;
+let editingGroupName: string | null = null;
+let importablePlaybooks: ImportablePlaybook[] = [];
+let revisions: PlaybookRevisionSummary[] = [];
+let selectedRevisionId: string | null = null;
+let selectedRevision: PlaybookRevision | null = null;
 
 let runRunning = false;
 let runId: string | null = null;
@@ -444,7 +541,26 @@ function highlightYaml(yaml: string): string {
     .join('\n');
 }
 
-function renderLog(container: HTMLElement, text: string, emptyMessage: string): void {
+function escapeWithHighlight(text: string, query: string): string {
+  if (!query) return escapeHtml(text);
+  const lower = text.toLowerCase();
+  const needle = query.toLowerCase();
+  let out = '';
+  let pos = 0;
+  while (true) {
+    const index = lower.indexOf(needle, pos);
+    if (index < 0) {
+      out += escapeHtml(text.slice(pos));
+      break;
+    }
+    out += escapeHtml(text.slice(pos, index));
+    out += `<mark class="log-hit">${escapeHtml(text.slice(index, index + needle.length))}</mark>`;
+    pos = index + needle.length;
+  }
+  return out;
+}
+
+function renderLog(container: HTMLElement, text: string, emptyMessage: string, query = ''): void {
   if (!text) {
     container.innerHTML = `<span class="console-empty">${escapeHtml(emptyMessage)}</span>`;
     return;
@@ -456,22 +572,77 @@ function renderLog(container: HTMLElement, text: string, emptyMessage: string): 
       let cls = '';
       if (/^ok:/.test(line) || /^ok=\d+/.test(line)) cls = 'log-ok';
       else if (/^changed:/.test(line)) cls = 'log-changed';
-      else if (/^(fatal|failed):/.test(line)) cls = 'log-fail';
+      else if (/^(fatal|failed):/.test(line) || /^FATAL:/.test(line)) cls = 'log-fail';
       else if (/^skipping:/.test(line) || line.includes('...ignoring')) cls = 'log-skip';
       else if (/^PLAY RECAP|^TASK \[|^PLAY \[/.test(line)) cls = 'log-head';
-      else if (/^ansible-playbook\[|^ansible\[|^localhost\s+:/.test(line)) cls = 'log-recap';
-      else if (/^(ERROR!|\[ERROR\])/.test(line)) cls = 'log-fail';
+      else if (/^ansible-playbook\[|^ansible\[|^localhost\s+:|^\S+\s+:\s+ok=/.test(line)) cls = 'log-recap';
+      else if (/^(ERROR!|\[ERROR\]|WARNING:)/.test(line)) cls = /^WARNING:/.test(line) ? 'log-warn' : 'log-fail';
       else if (/^\+\+\+|^--- /.test(line)) cls = 'log-skip';
       else if (/^\+/.test(line)) cls = 'log-add';
       else if (/^-/.test(line)) cls = 'log-del';
 
-      const escaped = escapeHtml(line);
+      const escaped = escapeWithHighlight(line, query);
       return cls ? `<span class="${cls}">${escaped}</span>` : escaped;
     })
     .join('\n');
 
   container.innerHTML = html;
   container.scrollTop = container.scrollHeight;
+}
+
+interface RecapRow {
+  host: string;
+  ok: number;
+  changed: number;
+  unreachable: number;
+  failed: number;
+  skipped: number;
+  rescued: number;
+  ignored: number;
+}
+
+function parseRecap(text: string): RecapRow[] {
+  const rows: RecapRow[] = [];
+  const pattern =
+    /^(\S+)\s+:\s+ok=(\d+)\s+changed=(\d+)\s+unreachable=(\d+)\s+failed=(\d+)\s+skipped=(\d+)\s+rescued=(\d+)\s+ignored=(\d+)/gm;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    rows.push({
+      host: match[1],
+      ok: Number(match[2]),
+      changed: Number(match[3]),
+      unreachable: Number(match[4]),
+      failed: Number(match[5]),
+      skipped: Number(match[6]),
+      rescued: Number(match[7]),
+      ignored: Number(match[8]),
+    });
+  }
+  return rows;
+}
+
+function renderRunSummary(logText: string): void {
+  const rows = parseRecap(logText);
+  if (rows.length === 0) {
+    els.runSummary.hidden = true;
+    els.runSummary.innerHTML = '';
+    return;
+  }
+  els.runSummary.hidden = false;
+  els.runSummary.innerHTML = rows
+    .map((row) => {
+      const bad = row.failed > 0 || row.unreachable > 0;
+      const stats = [
+        `<span class="recap-stat ok">ok ${row.ok}</span>`,
+        `<span class="recap-stat changed">changed ${row.changed}</span>`,
+      ];
+      if (row.failed > 0) stats.push(`<span class="recap-stat failed">failed ${row.failed}</span>`);
+      if (row.unreachable > 0) stats.push(`<span class="recap-stat unreachable">unreachable ${row.unreachable}</span>`);
+      if (row.skipped > 0) stats.push(`<span class="recap-stat">skipped ${row.skipped}</span>`);
+      if (row.ignored > 0) stats.push(`<span class="recap-stat">ignored ${row.ignored}</span>`);
+      return `<span class="recap-item${bad ? ' has-fail' : ''}"><span class="recap-host">${escapeHtml(row.host)}</span>${stats.join('')}</span>`;
+    })
+    .join('');
 }
 
 function openRunStream(
@@ -506,6 +677,11 @@ function openRunStream(
 
 function renderStatus(status: StatusResponse): void {
   const ansible = status.ansible;
+  lintAvailable = status.lint?.available === true;
+  els.lintBtn.title = lintAvailable
+    ? 'ansible-lint でチェック'
+    : 'ansible-lint が見つかりません（.venv/bin/pip install ansible-lint）';
+  updateRunButtons();
   if (ansible.available) {
     els.ansibleStatus.className = 'status-pill ok';
     els.ansibleStatus.textContent = ansible.version ? `Ansible core ${ansible.version}` : 'Ansible 準備OK';
@@ -534,6 +710,7 @@ function renderInventory(): void {
   renderGroups();
   renderHosts();
   renderPlaybookTargetOptions();
+  if (activePlaybook) renderRunOptions();
   updateRunTargetLabel();
 }
 
@@ -548,7 +725,7 @@ function renderGroups(): void {
   </div>`);
 
   for (const group of inventory.groups) {
-    const count = inventory.hosts.filter((host) => host.group === group.name).length;
+    const count = inventory.hosts.filter((host) => host.groups.includes(group.name)).length;
     const canDelete = count === 0 && inventory.groups.length > 1;
     const reason =
       count > 0
@@ -561,6 +738,7 @@ function renderGroups(): void {
         <span class="group-name">${escapeHtml(group.name)}</span>
         <span class="group-count">${count}</span>
       </button>
+      <button type="button" class="group-edit" data-edit-group-vars="${escapeHtml(group.name)}" title="グループ変数を編集" aria-label="${escapeHtml(group.name)} のグループ変数を編集">✎</button>
       <button type="button" class="group-del" data-delete-group="${escapeHtml(group.name)}" title="${escapeHtml(reason)}" aria-label="${escapeHtml(group.name)} を削除" ${canDelete ? '' : 'disabled'}>×</button>
     </div>`);
   }
@@ -571,7 +749,7 @@ function renderHosts(): void {
   const filtered =
     selectedGroup === '__all__'
       ? inventory.hosts
-      : inventory.hosts.filter((host) => host.group === selectedGroup);
+      : inventory.hosts.filter((host) => host.groups.includes(selectedGroup));
   els.hostsTitle.textContent = selectedGroup === '__all__' ? 'すべてのホスト' : `グループ: ${selectedGroup}`;
   els.hostsCount.textContent = `${filtered.length} 台`;
 
@@ -600,15 +778,24 @@ function renderHosts(): void {
         host.connection === 'ssh' && host.keyFile
           ? `<span class="host-key" title="SSH秘密鍵">鍵: ${escapeHtml(host.keyFile)}</span>`
           : '';
+      const proxyInfo =
+        host.connection === 'ssh' && host.proxyJump
+          ? `<span class="host-key" title="ProxyJump">経由: ${escapeHtml(host.proxyJump)}</span>`
+          : '';
+      const hostKeyBtn =
+        host.connection === 'ssh'
+          ? `<button type="button" class="btn tiny secondary" data-host-action="hostkey" data-host-name="${escapeHtml(host.name)}">ホスト鍵</button>`
+          : '';
       return `<div class="host-row">
         <div class="host-main">
           <div class="host-name">${escapeHtml(host.name)}</div>
-          <div class="host-sub"><span>${escapeHtml(detail)}</span>${keyInfo}</div>
+          <div class="host-sub"><span>${escapeHtml(detail)}</span>${keyInfo}${proxyInfo}</div>
         </div>
         <span class="conn-badge ${host.connection}">${host.connection === 'local' ? 'ローカル' : 'SSH'}</span>
-        <span class="group-badge">${escapeHtml(host.group)}</span>
+        <span class="group-badge">${escapeHtml(host.groups.join(', '))}</span>
         <div class="host-actions">
           <button type="button" class="btn tiny secondary" data-host-action="ping" data-host-name="${escapeHtml(host.name)}" ${pingRunning ? 'disabled' : ''}>接続テスト</button>
+          ${hostKeyBtn}
           <button type="button" class="btn tiny secondary" data-host-action="edit" data-host-name="${escapeHtml(host.name)}">編集</button>
           <button type="button" class="btn tiny danger-ghost" data-host-action="delete" data-host-name="${escapeHtml(host.name)}">削除</button>
         </div>
@@ -648,21 +835,29 @@ function openHostDialog(host?: InventoryHost, presetGroup?: string): void {
   els.hostDialogTitle.textContent = host ? 'ホストを編集' : 'ホストを追加';
   hideHostError();
 
-  els.hostGroup.innerHTML = inventory.groups
-    .map((group) => `<option value="${escapeHtml(group.name)}">${escapeHtml(group.name)}</option>`)
+  const groupNames = inventory.groups.map((group) => group.name);
+  const selectedGroups =
+    host?.groups ??
+    (presetGroup && groupNames.includes(presetGroup)
+      ? [presetGroup]
+      : groupNames.length > 0
+        ? [groupNames[0]]
+        : []);
+  els.hostGroups.innerHTML = inventory.groups
+    .map(
+      (group) =>
+        `<label class="check"><input type="checkbox" data-host-group value="${escapeHtml(group.name)}" ${selectedGroups.includes(group.name) ? 'checked' : ''} /><span>${escapeHtml(group.name)}</span></label>`,
+    )
     .join('');
 
-  const groupNames = inventory.groups.map((group) => group.name);
-  const selectedGroupName =
-    host?.group ?? (presetGroup && groupNames.includes(presetGroup) ? presetGroup : groupNames[0] ?? '');
-
   els.hostName.value = host?.name ?? '';
-  els.hostGroup.value = selectedGroupName;
   els.hostConnection.value = host?.connection ?? 'ssh';
   els.hostAddress.value = host && host.address && host.address !== host.name ? host.address : '';
   els.hostUser.value = host?.user ?? '';
   els.hostPort.value = host?.port ? String(host.port) : '';
   els.hostKeyfile.value = host?.keyFile ?? '';
+  els.hostProxyJump.value = host?.proxyJump ?? '';
+  els.hostVars.value = host?.vars ?? '';
 
   syncHostDialogConnection();
   els.hostDialog.showModal();
@@ -680,6 +875,7 @@ async function startPing(hostName: string): Promise<void> {
   pingRunId = null;
   const token = {};
   pingToken = token;
+  const checkBecome = els.pingBecomeCheck.checked;
 
   els.pingTitle.textContent = `接続テスト: ${hostName}`;
   renderLog(els.pingOutput, '', '接続テストを開始しています…');
@@ -689,7 +885,16 @@ async function startPing(hostName: string): Promise<void> {
   renderHosts();
 
   try {
-    const { id } = await api<{ id: string }>('/api/runs', jsonRequest('POST', { kind: 'ping', hostName }));
+    const { id } = await api<{ id: string }>(
+      '/api/runs',
+      jsonRequest('POST', {
+        kind: 'ping',
+        hostName,
+        checkBecome,
+        becomePassword: checkBecome ? pingBecomePassword : '',
+        sshPassphrase: currentSshPassphrase,
+      }),
+    );
     pingRunId = id;
     openRunStream(id, {
       onLine: (chunk) => {
@@ -706,6 +911,15 @@ async function startPing(hostName: string): Promise<void> {
         els.pingCancel.hidden = true;
         renderHosts();
         void loadHistory();
+        if (info.status === 'failed' || info.status === 'error') {
+          if (requiresBecomePassword(pingLogText) && checkBecome) {
+            openCredentialPrompt('sudo', { type: 'ping', hostName });
+          } else if (requiresSshPassphrase(pingLogText)) {
+            openCredentialPrompt('passphrase', { type: 'ping', hostName });
+          } else if (requiresHostKeyTrust(pingLogText)) {
+            void openKnownHostDialog(hostName);
+          }
+        }
       },
       onError: () => {
         if (pingToken !== token) return;
@@ -788,8 +1002,12 @@ function hidePlaybookError(): void {
 function updateRunButtons(): void {
   const disabled = runRunning || !activePlaybook;
   els.syntaxBtn.disabled = disabled;
+  els.lintBtn.disabled = disabled || !lintAvailable;
   els.checkBtn.disabled = disabled;
   els.applyBtn.disabled = disabled;
+  if (els.applyFromCheckBtn) {
+    els.applyFromCheckBtn.disabled = disabled;
+  }
 }
 
 function updatePlaybookScreens(): void {
@@ -833,14 +1051,31 @@ function renderPlaybookList(): void {
     .join('');
 }
 
-function renderPlaybookTargetOptions(): void {
-  const selected = activePlaybook?.target ?? 'all';
-  const parts: string[] = ['<option value="all">すべてのホスト (all)</option>'];
+function hostDetail(host: InventoryHost): string {
+  return host.connection === 'local'
+    ? 'このマシン'
+    : `${host.user ? `${host.user}@` : ''}${host.address || host.name}${host.port ? `:${host.port}` : ''}`;
+}
+
+function targetExistsInInventory(target: string): boolean {
+  return (
+    target === 'all' ||
+    inventory.groups.some((group) => group.name === target) ||
+    inventory.hosts.some((host) => host.name === target)
+  );
+}
+
+function inventoryTargetOptionsHtml(selected: string, emptyLabel?: string): string {
+  const parts: string[] = [];
+  if (emptyLabel !== undefined) {
+    parts.push(`<option value="">${escapeHtml(emptyLabel)}</option>`);
+  }
+  parts.push('<option value="all">すべてのホスト (all)</option>');
 
   if (inventory.groups.length > 0) {
     parts.push('<optgroup label="グループ">');
     for (const group of inventory.groups) {
-      const count = inventory.hosts.filter((host) => host.group === group.name).length;
+      const count = inventory.hosts.filter((host) => host.groups.includes(group.name)).length;
       parts.push(
         `<option value="${escapeHtml(group.name)}">${escapeHtml(group.name)}（${count}台）</option>`,
       );
@@ -851,28 +1086,62 @@ function renderPlaybookTargetOptions(): void {
   if (inventory.hosts.length > 0) {
     parts.push('<optgroup label="ホスト">');
     for (const host of inventory.hosts) {
-      const detail =
-        host.connection === 'local'
-          ? 'このマシン'
-          : `${host.user ? `${host.user}@` : ''}${host.address || host.name}${host.port ? `:${host.port}` : ''}`;
       parts.push(
-        `<option value="${escapeHtml(host.name)}">${escapeHtml(host.name)}（${escapeHtml(detail)}）</option>`,
+        `<option value="${escapeHtml(host.name)}">${escapeHtml(host.name)}（${escapeHtml(hostDetail(host))}）</option>`,
       );
     }
     parts.push('</optgroup>');
   }
 
-  const targetExists =
-    selected === 'all' ||
-    inventory.groups.some((group) => group.name === selected) ||
-    inventory.hosts.some((host) => host.name === selected);
-  if (!targetExists) {
+  if (selected !== '' && !targetExistsInInventory(selected)) {
     parts.push(
       `<option value="${escapeHtml(selected)}">${escapeHtml(selected)}（inventoryにありません）</option>`,
     );
   }
-  els.pbTarget.innerHTML = parts.join('');
+  return parts.join('');
+}
+
+function renderPlaybookTargetOptions(): void {
+  const selected = activePlaybook?.target ?? 'all';
+  els.pbTarget.innerHTML = inventoryTargetOptionsHtml(selected);
   els.pbTarget.value = selected;
+}
+
+function describeTarget(target: string): string {
+  if (target === 'all') {
+    return `すべてのホスト (all)（${inventory.hosts.length}台）`;
+  }
+  if (inventory.groups.some((group) => group.name === target)) {
+    const hosts = inventory.hosts.filter((host) => host.groups.includes(target));
+    const names = hosts.map((host) => host.name).join(', ');
+    return `グループ: ${target}${hosts.length > 0 ? `（${names}）` : '（ホストなし）'}`;
+  }
+  const host = inventory.hosts.find((item) => item.name === target);
+  if (host) return `ホスト: ${host.name}（${hostDetail(host)}）`;
+  return `対象が見つかりません: ${target}`;
+}
+
+function renderRunOptions(): void {
+  if (!activePlaybook) return;
+  if (runLimitValue !== '' && !targetExistsInInventory(runLimitValue)) {
+    runLimitValue = '';
+  }
+  els.runLimit.innerHTML = inventoryTargetOptionsHtml(
+    runLimitValue,
+    `絞り込まない（Playbookの対象: ${activePlaybook.target}）`,
+  );
+  els.runLimit.value = runLimitValue;
+  updateRunTargetLabel();
+}
+
+function resetRunOptions(): void {
+  runLimitValue = '';
+  els.runLimit.value = '';
+  els.runTags.value = '';
+  els.runSkipTags.value = '';
+  els.runExtraVars.value = '';
+  els.runVaultPassword.value = '';
+  els.runPassword.value = '';
 }
 
 function updateRunTargetLabel(): void {
@@ -881,29 +1150,10 @@ function updateRunTargetLabel(): void {
     els.runTargetLabel.textContent = '—';
     return;
   }
-  if (playbook.target === 'all') {
-    els.runTargetLabel.textContent = `すべてのホスト (all)（${inventory.hosts.length}台）`;
-    return;
-  }
-
-  if (inventory.groups.some((group) => group.name === playbook.target)) {
-    const hosts = inventory.hosts.filter((host) => host.group === playbook.target);
-    const names = hosts.map((host) => host.name).join(', ');
-    els.runTargetLabel.textContent = `グループ: ${playbook.target}${hosts.length > 0 ? `（${names}）` : '（ホストなし）'}`;
-    return;
-  }
-
-  const host = inventory.hosts.find((item) => item.name === playbook.target);
-  if (host) {
-    const detail =
-      host.connection === 'local'
-        ? 'このマシン'
-        : `${host.user ? `${host.user}@` : ''}${host.address || host.name}${host.port ? `:${host.port}` : ''}`;
-    els.runTargetLabel.textContent = `ホスト: ${host.name}（${detail}）`;
-    return;
-  }
-
-  els.runTargetLabel.textContent = `対象が見つかりません: ${playbook.target}`;
+  const base = describeTarget(playbook.target);
+  els.runTargetLabel.textContent = runLimitValue
+    ? `${base} → 絞り込み: ${describeTarget(runLimitValue)}`
+    : base;
 }
 
 function nameWarning(playbook: Playbook): string {
@@ -911,11 +1161,7 @@ function nameWarning(playbook: Playbook): string {
   if (!isValidPlaybookName(playbook.name.trim())) {
     errors.push('Playbook名は半角英数字と _ - で入力してください');
   }
-  const targetExists =
-    playbook.target === 'all' ||
-    inventory.groups.some((group) => group.name === playbook.target) ||
-    inventory.hosts.some((host) => host.name === playbook.target);
-  if (!targetExists) {
+  if (!targetExistsInInventory(playbook.target)) {
     errors.push('対象（グループまたはホスト）が存在しません');
   }
   return errors.join(' / ');
@@ -1012,6 +1258,10 @@ function renderTaskDetail(): void {
   const fieldsHtml = mod.fields.map((field) => renderTaskField(task, field, index)).join('');
   const becomeYes = task.become === 'yes' ? 'selected' : '';
   const becomeNo = task.become === 'no' ? 'selected' : '';
+  const caution = moduleCaution(task.module);
+  const cautionHtml = caution
+    ? `<div class="task-caution"><strong>注意:</strong> ${escapeHtml(caution)}</div>`
+    : '';
   els.taskDetail.innerHTML = `<div class="task-detail-head">
       <div>
         <div class="task-detail-title">タスク ${index + 1}</div>
@@ -1032,6 +1282,7 @@ function renderTaskDetail(): void {
         </div>
         <span class="module-chip">${escapeHtml(mod?.label ?? task.module)}</span>
       </div>
+      ${cautionHtml}
       <div class="fields task-fields">${fieldsHtml}</div>
       <details class="task-advanced">
         <summary>詳細設定（条件・ループ・タスクオプション）</summary>
@@ -1171,6 +1422,7 @@ function updatePreview(): void {
 
 function afterPlaybookChange(structural = false): void {
   if (!activePlaybook) return;
+  if (!runRunning) els.applyFromCheckBtn.hidden = true;
   els.pbFileName.textContent = activePlaybook.name || '…';
   els.pbCrumbName.textContent = activePlaybook.name || '（無名）';
   if (activePlaybook.mode === 'builder') {
@@ -1218,6 +1470,7 @@ function renderEditorAll(): void {
     refreshDirtyUi();
   }
 
+  renderRunOptions();
   updateRunButtons();
   hidePlaybookError();
 }
@@ -1242,6 +1495,9 @@ async function selectPlaybook(id: string, force = false): Promise<void> {
     savedSnapshot = snapshotPlaybook(playbook);
     selectedTaskId = playbook.tasks[0]?.id ?? null;
     pbScreen = 'editor';
+    resetRunOptions();
+    els.applyFromCheckBtn.hidden = true;
+    els.runSummary.hidden = true;
     hidePlaybookError();
     updatePlaybookScreens();
     renderEditorAll();
@@ -1259,6 +1515,9 @@ async function createNewPlaybook(): Promise<void> {
     savedSnapshot = snapshotPlaybook(created);
     selectedTaskId = null;
     pbScreen = 'editor';
+    resetRunOptions();
+    els.applyFromCheckBtn.hidden = true;
+    els.runSummary.hidden = true;
     hidePlaybookError();
     updatePlaybookScreens();
     renderEditorAll();
@@ -1301,6 +1560,7 @@ async function savePlaybook(silent = false): Promise<Playbook | null> {
       els.yamlWarnings.textContent = nameWarning(saved);
     }
     refreshDirtyUi();
+    renderRunOptions();
     updateRunTargetLabel();
     await refreshPlaybookList();
     if (!silent) showToast('保存しました');
@@ -1327,6 +1587,7 @@ async function deleteActivePlaybook(): Promise<void> {
     savedSnapshot = '';
     selectedTaskId = null;
     pbScreen = 'list';
+    resetRunOptions();
     await refreshPlaybookList();
     updatePlaybookScreens();
     renderPlaybookList();
@@ -1464,16 +1725,20 @@ function renderModuleList(): void {
 
   const shown = filtered.slice(0, 240);
   const html = shown
-    .map(
-      (mod) => `<button type="button" class="module-item" data-module-name="${escapeHtml(mod.name)}">
+    .map((mod) => {
+      const caution = moduleCaution(mod.name);
+      const cautionBadge = caution
+        ? `<span class="module-caution" title="${escapeHtml(caution)}">注意</span>`
+        : '';
+      return `<button type="button" class="module-item" data-module-name="${escapeHtml(mod.name)}">
         <span class="module-icon">${iconSvg(mod.icon)}</span>
         <span class="module-text">
-          <span class="module-label">${escapeHtml(mod.label)}<span class="module-category">${escapeHtml(mod.category)}</span></span>
+          <span class="module-label">${escapeHtml(mod.label)}<span class="module-category">${escapeHtml(mod.category)}</span>${cautionBadge}</span>
           <span class="module-desc">${escapeHtml(mod.description)}</span>
           <span class="module-fqcn">${escapeHtml(mod.name)}</span>
         </span>
-      </button>`,
-    )
+      </button>`;
+    })
     .join('');
   const more =
     filtered.length > shown.length
@@ -1502,38 +1767,80 @@ const BECOME_PASSWORD_PATTERNS = [
   /sudo:.*(?:password|tty)/i,
 ];
 
-let sudoPromptKind: 'check' | 'apply' | null = null;
+const SSH_PASSPHRASE_PATTERNS = [
+  /Enter passphrase/i,
+  /incorrect passphrase/i,
+  /bad passphrase/i,
+  /Load key .*(?:passphrase|decrypt|invalid format)/i,
+  /SSH鍵のパスフレーズ/,
+];
+
+const HOSTKEY_PATTERNS = [
+  /Host key verification failed/i,
+  /No .* host key is known/i,
+  /Host key is not known/i,
+];
+
+const HOSTKEY_CHANGED_PATTERN = /REMOTE HOST IDENTIFICATION HAS CHANGED|Host key for .* has changed/i;
 
 function requiresBecomePassword(logText: string): boolean {
   return BECOME_PASSWORD_PATTERNS.some((pattern) => pattern.test(logText));
 }
 
-function showSudoError(message: string): void {
+function requiresSshPassphrase(logText: string): boolean {
+  return SSH_PASSPHRASE_PATTERNS.some((pattern) => pattern.test(logText));
+}
+
+function requiresHostKeyTrust(logText: string): boolean {
+  return HOSTKEY_PATTERNS.some((pattern) => pattern.test(logText)) && !HOSTKEY_CHANGED_PATTERN.test(logText);
+}
+
+function showCredentialError(message: string): void {
   els.sudoError.textContent = message;
   els.sudoError.hidden = false;
 }
 
-function hideSudoError(): void {
+function hideCredentialError(): void {
   els.sudoError.hidden = true;
   els.sudoError.textContent = '';
 }
 
-function openSudoPrompt(kind: 'check' | 'apply'): void {
-  sudoPromptKind = kind;
-  hideSudoError();
+function openCredentialPrompt(mode: 'sudo' | 'passphrase', context: NonNullable<typeof credentialContext>): void {
+  credentialMode = mode;
+  credentialContext = context;
+  hideCredentialError();
   els.sudoPassword.value = '';
+  if (mode === 'sudo') {
+    els.sudoDialogTitle.textContent = 'sudo パスワードが必要です';
+    els.sudoLead.textContent =
+      'sudo の認証に失敗しました。パスワードを入力すると、同じ内容で再実行します。';
+    els.sudoPasswordLabel.textContent = 'sudo パスワード';
+    els.sudoHint.textContent =
+      'パスワードは実行時だけ一時ファイルに保存し、終了時に削除します。履歴には残りません。';
+    els.sudoRetryBtn.textContent = 'パスワードで再実行';
+    els.sudoPassword.placeholder = 'パスワード';
+  } else {
+    els.sudoDialogTitle.textContent = 'SSH鍵のパスフレーズが必要です';
+    els.sudoLead.textContent =
+      'SSH秘密鍵の復号に失敗しました。パスフレーズを入力すると、同じ内容で再実行します。';
+    els.sudoPasswordLabel.textContent = 'SSH鍵のパスフレーズ';
+    els.sudoHint.textContent =
+      'パスフレーズは実行時だけ一時的な ssh-agent に渡し、終了時に破棄します。履歴には残りません。';
+    els.sudoRetryBtn.textContent = 'パスフレーズで再実行';
+    els.sudoPassword.placeholder = 'パスフレーズ';
+  }
   els.sudoDialog.showModal();
 }
 
-function closeSudoPrompt(): void {
-  sudoPromptKind = null;
+function closeCredentialPrompt(): void {
+  credentialContext = null;
   els.sudoPassword.value = '';
-  hideSudoError();
+  hideCredentialError();
   if (els.sudoDialog.open) els.sudoDialog.close();
 }
 
 async function runPlaybook(
-  kind: 'syntax' | 'check' | 'apply',
+  kind: 'syntax' | 'lint' | 'check' | 'apply',
   options: { skipConfirm?: boolean } = {},
 ): Promise<void> {
   if (runRunning || !activePlaybook) return;
@@ -1550,31 +1857,39 @@ async function runPlaybook(
   runRunning = true;
   runLogText = '';
   runId = null;
+  consoleQuery = '';
+  els.consoleSearch.value = '';
   const token = {};
   runToken = token;
 
   els.consoleTitle.textContent = `${RUN_TITLES[kind]}: ${saved.name}`;
   renderLog(els.consoleOutput, '', '実行を開始しています…');
+  els.runSummary.hidden = true;
+  els.applyFromCheckBtn.hidden = true;
   setBadge(els.consoleBadge, 'running', '実行中…');
   els.runCancelBtn.hidden = false;
   els.runCancelBtn.disabled = false;
   updateRunButtons();
 
+  const payload: Record<string, unknown> = { kind, playbookId: saved.id };
+  if (kind === 'check' || kind === 'apply') {
+    payload.becomePassword = els.runPassword.value;
+    payload.limit = runLimitValue;
+    payload.tags = els.runTags.value.trim();
+    payload.skipTags = els.runSkipTags.value.trim();
+    payload.extraVars = els.runExtraVars.value;
+    payload.vaultPassword = els.runVaultPassword.value;
+    payload.sshPassphrase = currentSshPassphrase;
+  }
+
   try {
-    const { id } = await api<{ id: string }>(
-      '/api/runs',
-      jsonRequest('POST', {
-        kind,
-        playbookId: saved.id,
-        becomePassword: kind === 'syntax' ? '' : els.runPassword.value,
-      }),
-    );
+    const { id } = await api<{ id: string }>('/api/runs', jsonRequest('POST', payload));
     runId = id;
     openRunStream(id, {
       onLine: (chunk) => {
         if (runToken !== token) return;
         runLogText += chunk.text;
-        renderLog(els.consoleOutput, runLogText, EMPTY_CONSOLE);
+        renderLog(els.consoleOutput, runLogText, EMPTY_CONSOLE, consoleQuery);
       },
       onDone: (info) => {
         if (runToken !== token) return;
@@ -1584,9 +1899,17 @@ async function runPlaybook(
         setBadge(els.consoleBadge, info.status, badgeLabel(info.status, info.durationMs));
         els.runCancelBtn.hidden = true;
         updateRunButtons();
+        renderRunSummary(runLogText);
         void loadHistory();
-        if (info.status === 'failed' && kind !== 'syntax' && requiresBecomePassword(runLogText)) {
-          openSudoPrompt(kind);
+        if (kind === 'check' && info.status === 'success') {
+          els.applyFromCheckBtn.hidden = false;
+        }
+        if ((info.status === 'failed' || info.status === 'error') && (kind === 'check' || kind === 'apply')) {
+          if (requiresBecomePassword(runLogText)) {
+            openCredentialPrompt('sudo', { type: 'playbook', kind });
+          } else if (requiresSshPassphrase(runLogText)) {
+            openCredentialPrompt('passphrase', { type: 'playbook', kind });
+          }
         }
       },
       onError: () => {
@@ -1597,6 +1920,7 @@ async function runPlaybook(
         setBadge(els.consoleBadge, 'error', '接続が切れました');
         els.runCancelBtn.hidden = true;
         updateRunButtons();
+        renderRunSummary(runLogText);
       },
     });
   } catch (error) {
@@ -1606,7 +1930,8 @@ async function runPlaybook(
     els.runCancelBtn.hidden = true;
     updateRunButtons();
     setBadge(els.consoleBadge, 'failed', '開始に失敗');
-    renderLog(els.consoleOutput, `${errorMessage(error)}\n`, EMPTY_CONSOLE);
+    renderLog(els.consoleOutput, `${errorMessage(error)}\n`, EMPTY_CONSOLE, consoleQuery);
+    els.runSummary.hidden = true;
     showPlaybookError(errorMessage(error));
   }
 }
@@ -1622,6 +1947,46 @@ async function cancelRun(): Promise<void> {
   window.setTimeout(() => {
     els.runCancelBtn.disabled = false;
   }, 600);
+}
+
+async function copyConsoleLog(): Promise<void> {
+  if (!runLogText) {
+    showToast('コピーするログがありません', 'error');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(runLogText);
+    showToast('ログをコピーしました');
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = runLogText;
+    document.body.appendChild(area);
+    area.select();
+    try {
+      document.execCommand('copy');
+      showToast('ログをコピーしました');
+    } catch {
+      showToast('コピーできませんでした', 'error');
+    }
+    area.remove();
+  }
+}
+
+function downloadConsoleLog(): void {
+  if (!runLogText) {
+    showToast('保存するログがありません', 'error');
+    return;
+  }
+  const blob = new Blob([runLogText], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  link.href = url;
+  link.download = `playdeck-log-${stamp}.txt`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // ---------------------------------------------------------------- history
@@ -1641,8 +2006,20 @@ function renderHistory(): void {
     els.historyList.innerHTML = '<div class="history-empty">まだ実行履歴はありません。</div>';
     return;
   }
-  els.historyList.innerHTML = history
-    .slice(0, 20)
+  const query = historyQuery.trim().toLowerCase();
+  const filtered = history.filter((entry) => {
+    if (!query) return true;
+    const kindLabel = KIND_LABELS[entry.kind] ?? entry.kind;
+    const statusLabel = STATUS_LABELS[entry.status] ?? entry.status;
+    const text = `${entry.title} ${kindLabel} ${statusLabel} ${entry.playbookName ?? ''} ${entry.hostName ?? ''}`.toLowerCase();
+    return text.includes(query);
+  });
+  if (filtered.length === 0) {
+    els.historyList.innerHTML = '<div class="history-empty">該当する履歴がありません。</div>';
+    return;
+  }
+  els.historyList.innerHTML = filtered
+    .slice(0, 200)
     .map((entry) => {
       const kindLabel = KIND_LABELS[entry.kind] ?? entry.kind;
       return `<button type="button" class="history-item" data-history-id="${escapeHtml(entry.id)}">
@@ -1663,9 +2040,425 @@ async function showHistoryEntry(id: string): Promise<void> {
   try {
     const entry = await api<RunRecord>(`/api/history/${encodeURIComponent(id)}`);
     runLogText = entry.output.map((chunk) => chunk.text).join('');
-    renderLog(els.consoleOutput, runLogText, 'ログがありません');
+    els.applyFromCheckBtn.hidden = true;
+    renderLog(els.consoleOutput, runLogText, 'ログがありません', consoleQuery);
+    renderRunSummary(runLogText);
     els.consoleTitle.textContent = `履歴: ${entry.title}（${KIND_LABELS[entry.kind] ?? entry.kind}）`;
     setBadge(els.consoleBadge, entry.status, badgeLabel(entry.status, entry.durationMs));
+  } catch (error) {
+    showToast(errorMessage(error), 'error');
+  }
+}
+
+// ---------------------------------------------------------------- group vars / known hosts
+
+function openGroupVarsDialog(groupName: string): void {
+  const group = inventory.groups.find((item) => item.name === groupName);
+  if (!group) return;
+  editingGroupName = groupName;
+  els.groupVarsName.textContent = groupName;
+  els.groupVarsText.value = group.vars ?? '';
+  els.groupVarsError.hidden = true;
+  els.groupVarsError.textContent = '';
+  els.groupVarsDialog.showModal();
+  els.groupVarsText.focus();
+}
+
+async function saveGroupVars(): Promise<void> {
+  if (!editingGroupName) return;
+  try {
+    const updated = await api<Inventory>(
+      `/api/groups/${encodeURIComponent(editingGroupName)}`,
+      jsonRequest('PUT', { vars: els.groupVarsText.value }),
+    );
+    inventory = updated;
+    const name = editingGroupName;
+    els.groupVarsDialog.close();
+    editingGroupName = null;
+    renderInventory();
+    showToast(`グループ「${name}」の変数を保存しました`);
+  } catch (error) {
+    els.groupVarsError.textContent = errorMessage(error);
+    els.groupVarsError.hidden = false;
+  }
+}
+
+function renderKnownHostScan(scan: KnownHostScan): void {
+  els.hostkeyTitle.textContent = `ホスト鍵の確認: ${scan.host}`;
+  els.hostkeyTarget.textContent = `${scan.address}:${scan.port}`;
+  els.hostkeyError.hidden = true;
+  if (scan.keys.length === 0) {
+    els.hostkeyList.innerHTML = '<p class="hint">ホスト鍵を取得できませんでした。</p>';
+    els.hostkeyTrustBtn.disabled = true;
+    return;
+  }
+  const allTrusted = scan.keys.every((key) => key.trusted);
+  els.hostkeyList.innerHTML = scan.keys
+    .map(
+      (key) => `<div class="hostkey-item">
+        <div class="hostkey-head">
+          <span class="hostkey-type">${escapeHtml(key.type)}</span>
+          <span class="hostkey-state ${key.trusted ? 'trusted' : 'untrusted'}">${key.trusted ? '登録済み' : '未登録'}</span>
+        </div>
+        <div class="hostkey-fp">${escapeHtml(key.fingerprint)}</div>
+      </div>`,
+    )
+    .join('');
+  els.hostkeyTrustBtn.disabled = allTrusted;
+  els.hostkeyTrustBtn.textContent = allTrusted ? '登録済み' : '信頼して登録';
+}
+
+async function openKnownHostDialog(hostName: string): Promise<void> {
+  knownHostDialogHost = hostName;
+  els.hostkeyTitle.textContent = `ホスト鍵の確認: ${hostName}`;
+  els.hostkeyTarget.textContent = '';
+  els.hostkeyList.innerHTML = '<p class="hint">ホストから鍵を取得しています…</p>';
+  els.hostkeyError.hidden = true;
+  els.hostkeyTrustBtn.disabled = true;
+  els.hostkeyTrustBtn.textContent = '信頼して登録';
+  if (!els.hostkeyDialog.open) els.hostkeyDialog.showModal();
+  try {
+    const scan = await api<KnownHostScan>(`/api/hosts/${encodeURIComponent(hostName)}/known-host`);
+    if (knownHostDialogHost !== hostName) return;
+    renderKnownHostScan(scan);
+  } catch (error) {
+    if (knownHostDialogHost !== hostName) return;
+    els.hostkeyList.innerHTML = '';
+    els.hostkeyError.textContent = errorMessage(error);
+    els.hostkeyError.hidden = false;
+  }
+}
+
+async function trustKnownHosts(): Promise<void> {
+  const hostName = knownHostDialogHost;
+  if (!hostName) return;
+  els.hostkeyTrustBtn.disabled = true;
+  try {
+    const scan = await api<KnownHostScan>(
+      `/api/hosts/${encodeURIComponent(hostName)}/known-host`,
+      jsonRequest('POST', {}),
+    );
+    renderKnownHostScan(scan);
+    showToast(`ホスト鍵を ~/.ssh/known_hosts に登録しました`);
+    els.hostkeyDialog.close();
+    knownHostDialogHost = null;
+    void startPing(hostName);
+  } catch (error) {
+    els.hostkeyError.textContent = errorMessage(error);
+    els.hostkeyError.hidden = false;
+    els.hostkeyTrustBtn.disabled = false;
+  }
+}
+
+function closeKnownHostDialog(): void {
+  knownHostDialogHost = null;
+  if (els.hostkeyDialog.open) els.hostkeyDialog.close();
+}
+
+// ---------------------------------------------------------------- inventory import
+
+function showInventoryImportError(message: string): void {
+  els.inventoryImportError.textContent = message;
+  els.inventoryImportError.hidden = false;
+}
+
+function openInventoryImportDialog(): void {
+  els.inventoryImportText.value = '';
+  els.inventoryImportFile.value = '';
+  els.inventoryImportReplace.checked = false;
+  els.inventoryImportError.hidden = true;
+  els.inventoryImportError.textContent = '';
+  els.inventoryImportDialog.showModal();
+}
+
+async function submitInventoryImport(event: Event): Promise<void> {
+  event.preventDefault();
+  els.inventoryImportError.hidden = true;
+  const content = els.inventoryImportText.value.trim();
+  if (!content) {
+    showInventoryImportError('インベントリの内容を入力するか、ファイルを選択してください');
+    return;
+  }
+  els.inventoryImportSubmit.disabled = true;
+  try {
+    const result = await api<InventoryImportResult>(
+      '/api/inventory/import',
+      jsonRequest('POST', { content, replace: els.inventoryImportReplace.checked }),
+    );
+    inventory = result.inventory;
+    els.inventoryImportDialog.close();
+    renderInventory();
+    showToast(`インポートしました（グループ ${result.imported.groups} / ホスト ${result.imported.hosts}）`);
+  } catch (error) {
+    showInventoryImportError(errorMessage(error));
+  } finally {
+    els.inventoryImportSubmit.disabled = false;
+  }
+}
+
+// ---------------------------------------------------------------- playbook import
+
+function showPlaybookImportError(message: string): void {
+  els.playbookImportError.textContent = message;
+  els.playbookImportError.hidden = false;
+}
+
+function extractHostsTarget(yaml: string): string {
+  const match = /^\s*hosts:\s*([^#\r\n]+)/m.exec(yaml);
+  if (!match) return '';
+  let value = match[1].trim();
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  return value;
+}
+
+function syncImportTargetFromYaml(): void {
+  const target = extractHostsTarget(els.importPlaybookYaml.value);
+  if (target && targetExistsInInventory(target)) els.importPlaybookTarget.value = target;
+}
+
+function renderImportableList(): void {
+  if (importablePlaybooks.length === 0) {
+    els.importableList.innerHTML = '<p class="hint">未取り込みのファイルはありません。</p>';
+    return;
+  }
+  els.importableList.innerHTML = importablePlaybooks
+    .map(
+      (item) => `<div class="importable-item">
+        <span class="importable-info">
+          <span class="importable-name">${escapeHtml(item.name)}</span>
+          <span class="importable-meta">${escapeHtml(item.file)}${item.hosts ? ` ・ hosts: ${escapeHtml(item.hosts)}` : ''} ・ ${Math.ceil(item.size / 1024) || 1}KB</span>
+        </span>
+        <button type="button" class="btn tiny secondary" data-import-file="${escapeHtml(item.file)}">取り込む</button>
+      </div>`,
+    )
+    .join('');
+}
+
+async function loadImportablePlaybooks(): Promise<void> {
+  try {
+    const data = await api<{ files: ImportablePlaybook[] }>('/api/playbooks/importable');
+    importablePlaybooks = data.files;
+  } catch (error) {
+    importablePlaybooks = [];
+    console.error(error);
+  }
+  renderImportableList();
+}
+
+async function openPlaybookImportDialog(): Promise<void> {
+  els.playbookImportError.hidden = true;
+  els.importPlaybookName.value = '';
+  els.importPlaybookYaml.value = '';
+  els.importPlaybookFile.value = '';
+  els.importPlaybookTarget.innerHTML = inventoryTargetOptionsHtml('all');
+  els.importPlaybookTarget.value = 'all';
+  els.importableList.innerHTML = '<p class="hint">読み込み中…</p>';
+  els.playbookImportDialog.showModal();
+  await loadImportablePlaybooks();
+}
+
+async function importPlaybookByFile(file: string): Promise<void> {
+  try {
+    const created = await api<Playbook>(
+      '/api/playbooks/import',
+      jsonRequest('POST', { file }),
+    );
+    els.playbookImportDialog.close();
+    await refreshPlaybookList();
+    await selectPlaybook(created.id, true);
+    showToast(`Playbook「${created.name}」を取り込みました`);
+  } catch (error) {
+    showPlaybookImportError(errorMessage(error));
+  }
+}
+
+async function submitPlaybookImport(event: Event): Promise<void> {
+  event.preventDefault();
+  els.playbookImportError.hidden = true;
+  const name = els.importPlaybookName.value.trim();
+  const yaml = els.importPlaybookYaml.value;
+  if (!name) {
+    showPlaybookImportError('Playbook名を入力してください');
+    return;
+  }
+  if (!yaml.trim()) {
+    showPlaybookImportError('YAML を入力するか、ファイルを選択してください');
+    return;
+  }
+  els.playbookImportSubmit.disabled = true;
+  try {
+    const created = await api<Playbook>(
+      '/api/playbooks/import',
+      jsonRequest('POST', { name, target: els.importPlaybookTarget.value, yaml }),
+    );
+    els.playbookImportDialog.close();
+    await refreshPlaybookList();
+    await selectPlaybook(created.id, true);
+    showToast(`Playbook「${created.name}」を取り込みました`);
+  } catch (error) {
+    showPlaybookImportError(errorMessage(error));
+  } finally {
+    els.playbookImportSubmit.disabled = false;
+  }
+}
+
+// ---------------------------------------------------------------- revisions
+
+function playbookYamlForDiff(playbook: Playbook): string {
+  if (playbook.mode === 'builder') {
+    return generatePlaybookYaml(playbook, lookupForPlaybook(playbook));
+  }
+  return playbook.yaml;
+}
+
+interface DiffOp {
+  kind: 'same' | 'add' | 'del';
+  text: string;
+}
+
+function diffLines(oldText: string, newText: string): DiffOp[] {
+  const a = oldText.replace(/\n$/, '').split('\n');
+  const b = newText.replace(/\n$/, '').split('\n');
+  const n = a.length;
+  const m = b.length;
+  if (n * m > 1_500_000) {
+    return [
+      ...a.map((text) => ({ kind: 'del' as const, text })),
+      ...b.map((text) => ({ kind: 'add' as const, text })),
+    ];
+  }
+  const dp: Uint16Array[] = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let j = m - 1; j >= 0; j -= 1) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const ops: DiffOp[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      ops.push({ kind: 'same', text: a[i] });
+      i += 1;
+      j += 1;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      ops.push({ kind: 'del', text: a[i] });
+      i += 1;
+    } else {
+      ops.push({ kind: 'add', text: b[j] });
+      j += 1;
+    }
+  }
+  while (i < n) {
+    ops.push({ kind: 'del', text: a[i] });
+    i += 1;
+  }
+  while (j < m) {
+    ops.push({ kind: 'add', text: b[j] });
+    j += 1;
+  }
+  return ops;
+}
+
+function renderRevisionsList(): void {
+  if (revisions.length === 0) {
+    els.revisionsList.innerHTML = '<p class="hint revisions-empty">まだ履歴はありません（保存するたびに記録されます）。</p>';
+    return;
+  }
+  els.revisionsList.innerHTML = revisions
+    .map((rev) => {
+      const active = rev.id === selectedRevisionId;
+      return `<button type="button" class="revision-item${active ? ' active' : ''}" data-revision-id="${escapeHtml(rev.id)}">
+        <span class="revision-time">${escapeHtml(formatTime(rev.savedAt))}</span>
+        <span class="revision-meta">${rev.taskCount} タスク ・ ${rev.mode === 'builder' ? 'ビルダー' : 'YAML'} ・ ${escapeHtml(rev.target)}</span>
+      </button>`;
+    })
+    .join('');
+}
+
+function renderRevisionDiff(): void {
+  if (!selectedRevision) {
+    els.revisionsDiffTitle.textContent = '版を選択してください';
+    els.revisionsDiff.textContent = '';
+    els.revisionsRestoreBtn.disabled = true;
+    return;
+  }
+  const currentYaml = activePlaybook ? playbookYamlForDiff(activePlaybook) : '';
+  const revisionYaml = selectedRevision.yaml;
+  const ops = diffLines(currentYaml, revisionYaml);
+  let changed = 0;
+  const html = ops
+    .map((op) => {
+      if (op.kind === 'same') return `<span class="diff-line diff-same">  ${escapeHtml(op.text)}</span>`;
+      changed += 1;
+      const prefix = op.kind === 'add' ? '+' : '-';
+      return `<span class="diff-line diff-${op.kind}">${prefix} ${escapeHtml(op.text)}</span>`;
+    })
+    .join('');
+  els.revisionsDiffTitle.textContent = `${escapeHtml(formatTime(selectedRevision.savedAt))} の版への差分（現在 → この版）`;
+  els.revisionsDiffTitle.innerHTML = `${formatTime(selectedRevision.savedAt)} の版への差分（現在 → この版）${changed === 0 ? ' — 差分なし' : ''}`;
+  els.revisionsDiff.innerHTML = html || '<span class="hint">差分はありません</span>';
+  els.revisionsRestoreBtn.disabled = false;
+}
+
+async function selectRevision(id: string): Promise<void> {
+  selectedRevisionId = id;
+  renderRevisionsList();
+  els.revisionsRestoreBtn.disabled = true;
+  try {
+    const rev = await api<PlaybookRevision>(
+      `/api/playbooks/${encodeURIComponent(activePlaybook?.id ?? '')}/revisions/${encodeURIComponent(id)}`,
+    );
+    if (selectedRevisionId !== id) return;
+    selectedRevision = rev;
+    renderRevisionDiff();
+  } catch (error) {
+    showToast(errorMessage(error), 'error');
+  }
+}
+
+async function openRevisionsDialog(): Promise<void> {
+  if (!activePlaybook) return;
+  revisions = [];
+  selectedRevision = null;
+  selectedRevisionId = null;
+  els.revisionsDiffTitle.textContent = '読み込み中…';
+  els.revisionsDiff.textContent = '';
+  els.revisionsRestoreBtn.disabled = true;
+  els.revisionsList.innerHTML = '<p class="hint revisions-empty">読み込み中…</p>';
+  els.revisionsDialog.showModal();
+  try {
+    const data = await api<{ revisions: PlaybookRevisionSummary[] }>(
+      `/api/playbooks/${encodeURIComponent(activePlaybook.id)}/revisions`,
+    );
+    revisions = data.revisions;
+    renderRevisionsList();
+    if (revisions.length > 0) await selectRevision(revisions[0].id);
+    else renderRevisionDiff();
+  } catch (error) {
+    showToast(errorMessage(error), 'error');
+  }
+}
+
+async function restoreSelectedRevision(): Promise<void> {
+  if (!activePlaybook || !selectedRevisionId) return;
+  const message = isDirty()
+    ? '未保存の変更は破棄され、選択した版に戻します。よろしいですか？'
+    : '選択した版に戻します。よろしいですか？';
+  if (!window.confirm(message)) return;
+  try {
+    const updated = await api<Playbook>(
+      `/api/playbooks/${encodeURIComponent(activePlaybook.id)}/revisions/${encodeURIComponent(selectedRevisionId)}/restore`,
+      jsonRequest('POST', {}),
+    );
+    els.revisionsDialog.close();
+    await selectPlaybook(updated.id, true);
+    showToast('選択した版に戻しました');
   } catch (error) {
     showToast(errorMessage(error), 'error');
   }
@@ -1683,6 +2476,27 @@ function bindEvents(): void {
   els.addHostBtn.addEventListener('click', () =>
     openHostDialog(undefined, selectedGroup !== '__all__' ? selectedGroup : undefined),
   );
+  els.importInventoryBtn.addEventListener('click', () => openInventoryImportDialog());
+  els.inventoryImportForm.addEventListener('submit', (event) => void submitInventoryImport(event));
+  els.inventoryImportFile.addEventListener('change', () => {
+    const file = els.inventoryImportFile.files?.[0];
+    if (!file) return;
+    void file.text().then((text) => {
+      els.inventoryImportText.value = text;
+    });
+  });
+  els.inventoryImportCloseX.addEventListener('click', () => els.inventoryImportDialog.close());
+  els.inventoryImportCancelBtn.addEventListener('click', () => els.inventoryImportDialog.close());
+
+  els.groupVarsForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void saveGroupVars();
+  });
+  els.groupVarsCloseX.addEventListener('click', () => els.groupVarsDialog.close());
+  els.groupVarsCancelBtn.addEventListener('click', () => els.groupVarsDialog.close());
+  els.groupVarsDialog.addEventListener('close', () => {
+    editingGroupName = null;
+  });
 
   els.groupForm.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -1707,6 +2521,13 @@ function bindEvents(): void {
   els.groupList.addEventListener('click', (event) => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
+
+    const editButton = target.closest<HTMLElement>('[data-edit-group-vars]');
+    if (editButton) {
+      const name = editButton.dataset.editGroupVars;
+      if (name) openGroupVarsDialog(name);
+      return;
+    }
 
     const deleteButton = target.closest<HTMLButtonElement>('[data-delete-group]');
     if (deleteButton) {
@@ -1757,6 +2578,10 @@ function bindEvents(): void {
       void startPing(name);
       return;
     }
+    if (action === 'hostkey') {
+      void openKnownHostDialog(name);
+      return;
+    }
     if (action === 'edit') {
       openHostDialog(host);
       return;
@@ -1780,8 +2605,6 @@ function bindEvents(): void {
     }
   });
 
-  els.pingCancel.addEventListener('click', () => void cancelPing());
-
   els.hostConnection.addEventListener('change', () => syncHostDialogConnection());
   els.hostDialog.addEventListener('close', () => hideHostError());
   els.hostDialog.addEventListener('click', (event) => {
@@ -1793,17 +2616,26 @@ function bindEvents(): void {
     event.preventDefault();
     hideHostError();
     void (async () => {
+      const groups = Array.from(
+        els.hostGroups.querySelectorAll<HTMLInputElement>('input[data-host-group]:checked'),
+      ).map((input) => input.value);
       const payload = {
         name: els.hostName.value.trim(),
-        group: els.hostGroup.value,
+        groups,
         connection: els.hostConnection.value,
         address: els.hostAddress.value.trim(),
         user: els.hostUser.value.trim(),
         port: els.hostPort.value.trim(),
         keyFile: els.hostKeyfile.value.trim(),
+        proxyJump: els.hostProxyJump.value.trim(),
+        vars: els.hostVars.value,
       };
       if (!payload.name) {
         showHostError('ホスト名を入力してください');
+        return;
+      }
+      if (groups.length === 0) {
+        showHostError('グループを1つ以上選択してください');
         return;
       }
       try {
@@ -1825,6 +2657,63 @@ function bindEvents(): void {
   els.newPlaybookBtn.addEventListener('click', () => void createNewPlaybook());
   els.emptyNewBtn.addEventListener('click', () => void createNewPlaybook());
   els.pbBackBtn.addEventListener('click', () => goBackToPlaybookList());
+  els.importPlaybookBtn.addEventListener('click', () => void openPlaybookImportDialog());
+  els.playbookImportForm.addEventListener('submit', (event) => void submitPlaybookImport(event));
+  els.playbookImportCloseX.addEventListener('click', () => els.playbookImportDialog.close());
+  els.playbookImportCancelBtn.addEventListener('click', () => els.playbookImportDialog.close());
+  els.importableList.addEventListener('click', (event) => {
+    const button = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-import-file]') : null;
+    const file = button?.dataset.importFile;
+    if (file) void importPlaybookByFile(file);
+  });
+  els.importPlaybookFile.addEventListener('change', () => {
+    const file = els.importPlaybookFile.files?.[0];
+    if (!file) return;
+    void file.text().then((text) => {
+      els.importPlaybookYaml.value = text;
+      if (els.importPlaybookName.value.trim() === '') {
+        els.importPlaybookName.value = file.name.replace(/\.ya?ml$/i, '');
+      }
+      syncImportTargetFromYaml();
+    });
+  });
+  els.importPlaybookYaml.addEventListener('input', () => syncImportTargetFromYaml());
+
+  els.pbHistoryBtn.addEventListener('click', () => void openRevisionsDialog());
+  els.revisionsCloseX.addEventListener('click', () => els.revisionsDialog.close());
+  els.revisionsCloseBtn.addEventListener('click', () => els.revisionsDialog.close());
+  els.revisionsList.addEventListener('click', (event) => {
+    const button = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-revision-id]') : null;
+    const id = button?.dataset.revisionId;
+    if (id) void selectRevision(id);
+  });
+  els.revisionsRestoreBtn.addEventListener('click', () => void restoreSelectedRevision());
+
+  // ---- hosts key dialog / ping
+  els.hostkeyCloseX.addEventListener('click', () => closeKnownHostDialog());
+  els.hostkeyCloseBtn.addEventListener('click', () => closeKnownHostDialog());
+  els.hostkeyDialog.addEventListener('click', (event) => {
+    if (event.target === els.hostkeyDialog) closeKnownHostDialog();
+  });
+  els.hostkeyTrustBtn.addEventListener('click', () => void trustKnownHosts());
+  els.pingCancel.addEventListener('click', () => void cancelPing());
+
+  // ---- run options / console tools
+  els.runLimit.addEventListener('change', () => {
+    runLimitValue = els.runLimit.value;
+    updateRunTargetLabel();
+  });
+  els.consoleSearch.addEventListener('input', () => {
+    consoleQuery = els.consoleSearch.value.trim();
+    renderLog(els.consoleOutput, runLogText, EMPTY_CONSOLE, consoleQuery);
+  });
+  els.consoleCopyBtn.addEventListener('click', () => void copyConsoleLog());
+  els.consoleDownloadBtn.addEventListener('click', () => downloadConsoleLog());
+  els.applyFromCheckBtn.addEventListener('click', () => void runPlaybook('apply'));
+  els.historySearch.addEventListener('input', () => {
+    historyQuery = els.historySearch.value;
+    renderHistory();
+  });
 
   els.playbookList.addEventListener('click', (event) => {
     const button = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-playbook-id]') : null;
@@ -1908,6 +2797,7 @@ function bindEvents(): void {
   });
 
   els.syntaxBtn.addEventListener('click', () => void runPlaybook('syntax'));
+  els.lintBtn.addEventListener('click', () => void runPlaybook('lint'));
   els.checkBtn.addEventListener('click', () => void runPlaybook('check'));
   els.applyBtn.addEventListener('click', () => void runPlaybook('apply'));
   els.runCancelBtn.addEventListener('click', () => void cancelRun());
@@ -1932,25 +2822,32 @@ function bindEvents(): void {
 
   els.sudoForm.addEventListener('submit', (event) => {
     event.preventDefault();
-    const password = els.sudoPassword.value;
-    if (password === '') {
-      showSudoError('パスワードを入力してください');
+    const value = els.sudoPassword.value;
+    if (value === '') {
+      showCredentialError(credentialMode === 'sudo' ? 'パスワードを入力してください' : 'パスフレーズを入力してください');
       return;
     }
-    const kind = sudoPromptKind;
-    els.runPassword.value = password;
-    closeSudoPrompt();
-    if (kind) void runPlaybook(kind, { skipConfirm: true });
+    const mode = credentialMode;
+    const context = credentialContext;
+    if (mode === 'sudo') {
+      if (context?.type === 'ping') pingBecomePassword = value;
+      else els.runPassword.value = value;
+    } else {
+      currentSshPassphrase = value;
+    }
+    closeCredentialPrompt();
+    if (context?.type === 'ping') void startPing(context.hostName);
+    else if (context?.type === 'playbook') void runPlaybook(context.kind, { skipConfirm: true });
   });
-  els.sudoCancelBtn.addEventListener('click', () => closeSudoPrompt());
-  els.sudoCloseX.addEventListener('click', () => closeSudoPrompt());
+  els.sudoCancelBtn.addEventListener('click', () => closeCredentialPrompt());
+  els.sudoCloseX.addEventListener('click', () => closeCredentialPrompt());
   els.sudoDialog.addEventListener('click', (event) => {
-    if (event.target === els.sudoDialog) closeSudoPrompt();
+    if (event.target === els.sudoDialog) closeCredentialPrompt();
   });
   els.sudoDialog.addEventListener('close', () => {
-    sudoPromptKind = null;
+    credentialContext = null;
     els.sudoPassword.value = '';
-    hideSudoError();
+    hideCredentialError();
   });
 
   window.addEventListener('beforeunload', (event) => {

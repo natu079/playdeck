@@ -14,8 +14,10 @@ export function ansibleCollectionsPath(): string {
 }
 
 export function ansibleEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  const basePath = process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin';
   return {
     ...process.env,
+    PATH: `${join(ROOT, '.venv', 'bin')}${delimiter}${basePath}`,
     PYTHONWARNINGS: 'ignore',
     ANSIBLE_COLLECTIONS_PATH: ansibleCollectionsPath(),
     ...extra,

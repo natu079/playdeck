@@ -7,9 +7,13 @@ import {
   addHost,
   deleteGroup,
   deleteHost,
+  findHost,
   getInventory,
+  updateGroup,
   updateHost,
 } from './inventory.ts';
+import { importInventory } from './inventoryImport.ts';
+import { scanHostKeys, trustHostKeys } from './knownHosts.ts';
 import { ROOT } from './paths.ts';
 import { getModuleDefs, getModuleSummaries } from './moduleRegistry.ts';
 import {
@@ -17,7 +21,14 @@ import {
   deletePlaybook,
   findPlaybooksUsingTarget,
   getPlaybook,
+  getRevision,
+  importPlaybookContent,
+  importPlaybookFile,
+  listImportablePlaybooks,
   listPlaybooks,
+  listRevisions,
+  renamePlaybookTarget,
+  restoreRevision,
   updatePlaybook,
 } from './playbooks.ts';
 import {
@@ -186,11 +197,23 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return;
     }
 
+    if (method === 'POST' && path === '/api/inventory/import') {
+      const body = await readJsonBody(req);
+      if (!body || typeof body !== 'object') throw new InputError('リクエストが不正です');
+      const input = body as Record<string, unknown>;
+      sendJson(res, 200, await importInventory(input.content, input.replace === true));
+      return;
+    }
+
     if (method === 'POST' && path === '/api/groups') {
       sendJson(res, 200, await addGroup(await readJsonBody(req)));
       return;
     }
     const groupMatch = path.match(/^\/api\/groups\/([^/]+)$/);
+    if (method === 'PUT' && groupMatch) {
+      sendJson(res, 200, await updateGroup(decodeParam(groupMatch[1]), await readJsonBody(req)));
+      return;
+    }
     if (method === 'DELETE' && groupMatch) {
       const groupName = decodeParam(groupMatch[1]);
       const using = await findPlaybooksUsingTarget(groupName);
@@ -207,9 +230,35 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       sendJson(res, 200, await addHost(await readJsonBody(req)));
       return;
     }
+    const knownHostMatch = path.match(/^\/api\/hosts\/([^/]+)\/known-host$/);
+    if (knownHostMatch) {
+      const hostName = decodeParam(knownHostMatch[1]);
+      const inventory = await getInventory();
+      const host = findHost(inventory, hostName);
+      if (!host) throw new InputError('ホストが見つかりません');
+      if (method === 'GET') {
+        sendJson(res, 200, await scanHostKeys(host));
+        return;
+      }
+      if (method === 'POST') {
+        sendJson(res, 200, await trustHostKeys(host));
+        return;
+      }
+    }
+
     const hostMatch = path.match(/^\/api\/hosts\/([^/]+)$/);
     if (method === 'PUT' && hostMatch) {
-      sendJson(res, 200, await updateHost(decodeParam(hostMatch[1]), await readJsonBody(req)));
+      const originalName = decodeParam(hostMatch[1]);
+      const body = (await readJsonBody(req)) as Record<string, unknown>;
+      const updated = await updateHost(originalName, body);
+      const newName = typeof body.name === 'string' ? body.name.trim() : originalName;
+      if (
+        newName !== originalName &&
+        !updated.groups.some((group) => group.name === originalName)
+      ) {
+        await renamePlaybookTarget(originalName, newName);
+      }
+      sendJson(res, 200, updated);
       return;
     }
     if (method === 'DELETE' && hostMatch) {
@@ -233,6 +282,46 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       sendJson(res, 200, await createPlaybook(await readJsonBody(req)));
       return;
     }
+    if (method === 'GET' && path === '/api/playbooks/importable') {
+      sendJson(res, 200, { files: await listImportablePlaybooks() });
+      return;
+    }
+    if (method === 'POST' && path === '/api/playbooks/import') {
+      const body = await readJsonBody(req);
+      if (!body || typeof body !== 'object') throw new InputError('リクエストが不正です');
+      const input = body as Record<string, unknown>;
+      const playbook =
+        typeof input.file === 'string'
+          ? await importPlaybookFile(input.file)
+          : await importPlaybookContent(input);
+      sendJson(res, 200, playbook);
+      return;
+    }
+
+    const revisionsMatch = path.match(/^\/api\/playbooks\/([^/]+)\/revisions$/);
+    if (method === 'GET' && revisionsMatch) {
+      sendJson(res, 200, { revisions: await listRevisions(decodeParam(revisionsMatch[1])) });
+      return;
+    }
+    const restoreMatch = path.match(/^\/api\/playbooks\/([^/]+)\/revisions\/([^/]+)\/restore$/);
+    if (method === 'POST' && restoreMatch) {
+      sendJson(
+        res,
+        200,
+        await restoreRevision(decodeParam(restoreMatch[1]), decodeParam(restoreMatch[2])),
+      );
+      return;
+    }
+    const revisionMatch = path.match(/^\/api\/playbooks\/([^/]+)\/revisions\/([^/]+)$/);
+    if (method === 'GET' && revisionMatch) {
+      sendJson(
+        res,
+        200,
+        await getRevision(decodeParam(revisionMatch[1]), decodeParam(revisionMatch[2])),
+      );
+      return;
+    }
+
     const playbookMatch = path.match(/^\/api\/playbooks\/([^/]+)$/);
     if (playbookMatch) {
       const id = decodeParam(playbookMatch[1]);
