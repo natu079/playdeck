@@ -199,7 +199,10 @@ function formatFieldValue(field: ModuleField, raw: string | boolean): FormattedV
     }
     const items = parseListItems(trimmed);
     if (items.length === 0) return null;
-    return { inline: `[${items.map(q).join(', ')}]` };
+    const rendered = items.map((item) =>
+      field.valueType === 'number' && Number.isFinite(Number(item)) ? String(Number(item)) : q(item),
+    );
+    return { inline: `[${rendered.join(', ')}]` };
   }
 
   if (field.type === 'number') {
@@ -219,25 +222,39 @@ function generateTaskLines(task: PlaybookTask, indent: string, lookup: ModuleLoo
     lines.push(`${indent}  ${task.module}: {}`);
   } else {
     const args: Array<{ key: string; formatted: FormattedValue }> = [];
+    let freeForm: FormattedValue | null = null;
     for (const field of mod.fields) {
       const formatted = formatFieldValue(field, getFieldValue(field, task.params));
-      if (formatted !== null) args.push({ key: field.name, formatted });
+      if (formatted === null) continue;
+      if (field.freeForm) {
+        freeForm = formatted;
+        continue;
+      }
+      args.push({ key: field.name, formatted });
     }
 
-    if (args.length === 0) {
+    const pushArg = (targetLines: string[], arg: { key: string; formatted: FormattedValue }, argIndent: string) => {
+      if ('inline' in arg.formatted) {
+        targetLines.push(`${argIndent}${arg.key}: ${arg.formatted.inline}`);
+      } else {
+        targetLines.push(`${argIndent}${arg.key}:`);
+        for (const blockLine of arg.formatted.block.split('\n')) {
+          targetLines.push(`${argIndent}  ${blockLine}`);
+        }
+      }
+    };
+
+    if (freeForm !== null && 'inline' in freeForm) {
+      lines.push(`${indent}  ${mod.name}: ${freeForm.inline}`);
+      if (args.length > 0) {
+        lines.push(`${indent}  args:`);
+        for (const arg of args) pushArg(lines, arg, `${indent}    `);
+      }
+    } else if (args.length === 0) {
       lines.push(`${indent}  ${mod.name}: {}`);
     } else {
       lines.push(`${indent}  ${mod.name}:`);
-      for (const arg of args) {
-        if ('inline' in arg.formatted) {
-          lines.push(`${indent}    ${arg.key}: ${arg.formatted.inline}`);
-        } else {
-          lines.push(`${indent}    ${arg.key}:`);
-          for (const blockLine of arg.formatted.block.split('\n')) {
-            lines.push(`${indent}      ${blockLine}`);
-          }
-        }
-      }
+      for (const arg of args) pushArg(lines, arg, `${indent}    `);
     }
   }
 

@@ -1,10 +1,5 @@
 import './style.css';
-import {
-  findCuratedModule,
-  type ModuleDef,
-  type ModuleField,
-  type ModuleSummary,
-} from '../shared/modules.ts';
+import type { ModuleDef, ModuleField, ModuleSummary } from '../shared/modules.ts';
 import {
   createTask,
   generatePlaybookYaml,
@@ -235,7 +230,7 @@ const moduleDefs = new Map<string, ModuleDef>();
 // ---------------------------------------------------------------- modules
 
 function getKnownModule(name: string): ModuleDef | undefined {
-  return moduleDefs.get(name) ?? findCuratedModule(name);
+  return moduleDefs.get(name);
 }
 
 function synthesizeModuleDef(task: PlaybookTask): ModuleDef {

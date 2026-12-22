@@ -1,11 +1,5 @@
 import { execFile } from 'node:child_process';
-import {
-  CURATED_MODULES,
-  CURATED_MODULE_MAP,
-  type ModuleDef,
-  type ModuleField,
-  type ModuleSummary,
-} from '../shared/modules.ts';
+import type { ModuleDef, ModuleField, ModuleSummary } from '../shared/modules.ts';
 import { ansibleEnv, resolveAnsibleTool } from './ansibleEnv.ts';
 
 const MAX_BUFFER = 64 * 1024 * 1024;
@@ -62,40 +56,45 @@ function shortName(name: string): string {
   return name.split('.').pop() ?? name;
 }
 
-function namespaceOf(name: string): string {
-  const parts = name.split('.');
-  return parts.length > 1 ? parts.slice(0, -1).join('.') : '';
-}
-
 function categoryFor(name: string): string {
-  const namespace = namespaceOf(name);
-  if (!namespace || namespace === 'ansible.builtin') return '組み込み';
-  return namespace;
+  const parts = name.split('.');
+  if (parts.length <= 1) return 'builtin';
+  const namespace = parts.slice(0, -1).join('.');
+  return namespace === 'ansible.builtin' ? 'builtin' : namespace;
 }
 
 function iconFor(name: string): string {
   const value = shortName(name).toLowerCase();
-  if (/(package|apt|dnf|yum|pip|npm|gem|zypper|pacman|homebrew)/.test(value)) return 'package';
-  if (/(service|systemd|daemon|supervisor)/.test(value)) return 'refresh';
-  if (/(file|copy|template|lineinfile|blockinfile|assemble|stat|find|replace)/.test(value)) return 'file';
+  if (/(package|apt|dnf|yum|pip|gem|rpm_key|apt_key|apt_repository|yum_repository|debconf|dpkg_selections)/.test(value)) return 'package';
+  if (/(service|systemd|daemon|reboot|power|shutdown)/.test(value)) return 'refresh';
+  if (/(file|copy|template|lineinfile|blockinfile|assemble|stat|find|replace|tempfile|unarchive)/.test(value)) return 'file';
   if (/(user|group|authorized_key|acl)/.test(value)) return 'user';
-  if (/(cron|at$|schedule)/.test(value)) return 'clock';
-  if (/(reboot|power|shutdown)/.test(value)) return 'power';
-  if (/(hostname|timezone|host)/.test(value)) return 'host';
-  if (/(url|uri|get_url|download|fetch)/.test(value)) return 'download';
-  if (/(git|github)/.test(value)) return 'git';
-  if (/(ping|assert|debug|wait)/.test(value)) return 'activity';
-  if (/(msg|say|log)/.test(value)) return 'message';
+  if (/(cron|at$|schedule|pause|wait)/.test(value)) return 'clock';
+  if (/(hostname|timezone|host|setup|gather_facts|getent|mount_facts|package_facts|service_facts)/.test(value)) return 'host';
+  if (/(url|uri|get_url|download|fetch|known_hosts|slurp)/.test(value)) return 'download';
+  if (/(git|subversion)/.test(value)) return 'git';
+  if (/(ping|assert|debug|meta)/.test(value)) return 'activity';
+  if (/(fail|set_stats)/.test(value)) return 'message';
   if (/(command|shell|script|raw|expect)/.test(value)) return 'terminal';
   if (/(dir|folder)/.test(value)) return 'folder';
   return 'terminal';
+}
+
+function extractChoices(rawChoices: unknown): unknown[] {
+  if (Array.isArray(rawChoices)) return rawChoices;
+  if (rawChoices && typeof rawChoices === 'object') return Object.keys(rawChoices as Record<string, unknown>);
+  return [];
+}
+
+function listElementType(elements: string): 'number' | undefined {
+  return ['int', 'integer', 'float'].includes(elements) ? 'number' : undefined;
 }
 
 function optionToField(name: string, raw: unknown): ModuleField | null {
   if (!raw || typeof raw !== 'object') return null;
   const opt = raw as Record<string, unknown>;
   const typeRaw = String(opt.type ?? 'str').toLowerCase();
-  const choices = Array.isArray(opt.choices) ? opt.choices : [];
+  const choices = extractChoices(opt.choices);
   const hasSuboptions =
     !!opt.suboptions &&
     typeof opt.suboptions === 'object' &&
@@ -124,7 +123,7 @@ function optionToField(name: string, raw: unknown): ModuleField | null {
   } else if (typeRaw === 'dict' || typeRaw === 'jsonarg' || typeRaw === 'json' || hasSuboptions) {
     type = 'yaml';
   } else {
-    type = /^(content|block|body|data|script|command|cmd|msg|message|text|template|config|conf|value|values|line|lines)$/i.test(
+    type = /^(content|block|body|data|script|command|cmd|msg|message|text|template|config|conf|value|values|line|lines|stdin|free_form)$/i.test(
       name,
     )
       ? 'textarea'
@@ -134,10 +133,10 @@ function optionToField(name: string, raw: unknown): ModuleField | null {
   const helpParts: string[] = [];
   if (desc) helpParts.push(desc);
   if (defaultVal !== undefined && defaultVal !== null && typeof defaultVal !== 'object') {
-    helpParts.push(`既定: ${String(defaultVal)}`);
+    helpParts.push(`default: ${String(defaultVal)}`);
   }
-  if (type === 'yaml') helpParts.push('JSON または YAML で入力');
-  else if (type === 'list') helpParts.push('カンマ・改行区切り（JSON配列も可）');
+  if (type === 'yaml') helpParts.push('Enter as JSON or YAML');
+  else if (type === 'list') helpParts.push('Comma or newline separated (JSON array also works)');
   const help = helpParts.length > 0 ? helpParts.join(' / ').slice(0, 320) : undefined;
 
   if (type === 'boolean') {
@@ -173,6 +172,11 @@ function optionToField(name: string, raw: unknown): ModuleField | null {
     field.default = defaultVal;
   }
 
+  if (type === 'list') {
+    const elementKind = listElementType(String(opt.elements ?? '').toLowerCase());
+    if (elementKind) field.valueType = elementKind;
+  }
+  if (name === 'free_form') field.freeForm = true;
   if (type === 'textarea') field.rows = 3;
   if (type === 'yaml') field.rows = 4;
   return field;
@@ -189,8 +193,22 @@ function convertDynamicDef(name: string, entry: unknown): ModuleDef {
 
   const fields: ModuleField[] = [];
   for (const [optionName, option] of Object.entries(options)) {
+    // command / shell / script expose both cmd and free_form; cmd is the structured equivalent.
+    if (optionName === 'free_form' && 'cmd' in options) continue;
     const field = optionToField(optionName, option);
     if (field) fields.push(field);
+  }
+
+  // Free-form only modules (raw / meta): make sure filling the form is meaningful.
+  if (name === 'ansible.builtin.shell' || name === 'ansible.builtin.script') {
+    const cmd = fields.find((field) => field.name === 'cmd');
+    if (cmd) cmd.required = true;
+  }
+  if (name === 'ansible.builtin.command') {
+    const cmd = fields.find((field) => field.name === 'cmd');
+    if (cmd) {
+      cmd.help = `${cmd.help ?? ''}${cmd.help ? ' / ' : ''}Use cmd or argv (free_form is mapped to cmd)`.trim();
+    }
   }
 
   const priority = [
@@ -198,8 +216,8 @@ function convertDynamicDef(name: string, entry: unknown): ModuleDef {
     'path',
     'src',
     'dest',
-    'url',
     'repo',
+    'url',
     'key',
     'user',
     'group',
@@ -207,6 +225,7 @@ function convertDynamicDef(name: string, entry: unknown): ModuleDef {
     'status',
     'command',
     'cmd',
+    'free_form',
     'content',
     'body',
     'block',
@@ -214,12 +233,8 @@ function convertDynamicDef(name: string, entry: unknown): ModuleDef {
     'port',
     'service',
     'enabled',
-    'rule',
-    'proto',
     'mode',
     'owner',
-    'package',
-    'packages',
     'update_cache',
     'create',
     'backup',
@@ -238,7 +253,7 @@ function convertDynamicDef(name: string, entry: unknown): ModuleDef {
   });
 
   const shortDesc = typeof doc.short_description === 'string' ? doc.short_description : '';
-  const description = cleanText(shortDesc, 160) || `${shortName(name)} モジュール`;
+  const description = cleanText(shortDesc, 160) || `${shortName(name)} module`;
 
   return {
     name,
@@ -251,23 +266,14 @@ function convertDynamicDef(name: string, entry: unknown): ModuleDef {
 }
 
 async function loadSummaries(): Promise<ModuleSummary[]> {
-  const summaries: ModuleSummary[] = CURATED_MODULES.map((mod) => ({
-    name: mod.name,
-    label: mod.label,
-    description: mod.description,
-    category: mod.category,
-    icon: mod.icon,
-    curated: true,
-  }));
-  const curatedNames = new Set(CURATED_MODULES.map((mod) => mod.name));
-
+  const summaries: ModuleSummary[] = [];
   try {
     const binary = resolveAnsibleTool('ansible-doc', 'ANSIBLE_DOC');
     const { stdout } = await runTool(binary, ['-j', '-l'], 60000);
     const parsed: unknown = JSON.parse(stdout || '{}');
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const entries = Object.entries(parsed as Record<string, unknown>)
-        .filter(([name]) => name.startsWith('ansible.builtin.') && !curatedNames.has(name))
+        .filter(([name]) => name.startsWith('ansible.builtin.'))
         .sort(([a], [b]) => a.localeCompare(b));
       for (const [name, rawDesc] of entries) {
         const description = typeof rawDesc === 'string' ? cleanText(rawDesc, 160) : '';
@@ -277,14 +283,12 @@ async function loadSummaries(): Promise<ModuleSummary[]> {
           description,
           category: categoryFor(name),
           icon: iconFor(name),
-          curated: false,
         });
       }
     }
   } catch (error) {
-    console.warn('[modules] モジュール一覧の取得に失敗しました:', errorMessage(error));
+    console.warn('[modules] Failed to load module list:', errorMessage(error));
   }
-
   return summaries;
 }
 
@@ -312,11 +316,6 @@ export async function getModuleDefs(names: string[]): Promise<Record<string, Mod
 
   for (const name of unique) {
     if (!name.startsWith('ansible.builtin.')) continue;
-    const curated = CURATED_MODULE_MAP.get(name);
-    if (curated) {
-      result[name] = curated;
-      continue;
-    }
     const cached = defCache.get(name);
     if (cached) {
       result[name] = cached;
@@ -348,7 +347,7 @@ export async function getModuleDefs(names: string[]): Promise<Record<string, Mod
           }
         }
       } catch (error) {
-        console.warn('[modules] モジュール定義の取得に失敗しました:', errorMessage(error));
+        console.warn('[modules] Failed to load module definitions:', errorMessage(error));
       }
     }
   }
