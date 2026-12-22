@@ -68,10 +68,7 @@
 
       <section id="view-hosts" class="view">
         <div class="view-head">
-          <div>
-            <h2>ホスト管理</h2>
-            <p>実行先のホストとグループを管理します。内容は <code>data/inventory.yml</code> に書き出されます。</p>
-          </div>
+          <h2>ホスト</h2>
           <button type="button" id="add-host-btn" class="btn primary">+ ホストを追加</button>
         </div>
 
@@ -81,14 +78,13 @@
               <h3>グループ</h3>
               <span id="group-total" class="muted"></span>
             </div>
-            <p class="panel-lead">グループを選ぶと、右のホスト一覧が絞り込まれます。</p>
             <div id="group-list" class="group-list"></div>
             <form id="group-form" class="group-form" autocomplete="off">
               <input id="group-name" type="text" placeholder="例: web" spellcheck="false" />
               <button type="submit" class="btn secondary tiny">追加</button>
             </form>
             <p id="group-error" class="inline-error" hidden></p>
-            <p class="hint group-hint">半角英数字と _ が使えます。ホストが属しているグループは削除できません。</p>
+            <p class="hint group-hint">削除できるのは、ホストが属していないグループだけです。</p>
           </aside>
 
           <section class="card hosts-card">
@@ -121,10 +117,7 @@
       <section id="view-playbooks" class="view" hidden>
         <div id="pb-list-screen" class="pb-list-screen">
           <div class="view-head">
-            <div>
-              <h2>Playbook一覧</h2>
-              <p>Playbook を選ぶと編集画面に進みます。タスクを並べるビルダーと、YAML の直接編集に対応しています。</p>
-            </div>
+            <h2>Playbook</h2>
             <button type="button" id="new-playbook-btn" class="btn primary">+ 新規Playbook</button>
           </div>
 
@@ -141,6 +134,12 @@
             <button type="button" id="empty-new-btn" class="btn primary">+ Playbook を作成</button>
           </div>
 
+          <div id="pb-list-head" class="pb-list-head" hidden>
+            <span>Playbook</span>
+            <span>対象</span>
+            <span>詳細</span>
+            <span></span>
+          </div>
           <div id="playbook-list" class="pb-cards"></div>
         </div>
 

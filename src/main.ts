@@ -136,6 +136,7 @@ const els = {
   newPlaybookBtn: byId<HTMLButtonElement>('new-playbook-btn'),
   playbookList: byId('playbook-list'),
   pbEmpty: byId('pb-empty'),
+  pbListHead: byId('pb-list-head'),
   emptyNewBtn: byId<HTMLButtonElement>('empty-new-btn'),
   pbBackBtn: byId<HTMLButtonElement>('pb-back-btn'),
   pbCrumbName: byId('pb-crumb-name'),
@@ -803,6 +804,7 @@ function goBackToPlaybookList(): void {
 function renderPlaybookList(): void {
   const empty = playbooks.length === 0;
   els.pbEmpty.hidden = !empty;
+  els.pbListHead.hidden = empty;
   els.playbookList.hidden = empty;
   if (empty) {
     els.playbookList.innerHTML = '';
@@ -812,14 +814,13 @@ function renderPlaybookList(): void {
     .map((playbook) => {
       const modeLabel = playbook.mode === 'builder' ? 'ビルダー' : 'YAML';
       return `<button type="button" class="pb-card" data-playbook-id="${escapeHtml(playbook.id)}">
-        <span class="pb-card-top">
-          <span class="pb-card-icon">${iconSvg('terminal')}</span>
-          <span class="pb-target">${escapeHtml(playbook.target)}</span>
+        <span class="pb-card-main">
+          <span class="pb-card-name">${escapeHtml(playbook.name)}</span>
+          <span class="pb-card-file">playbooks/${escapeHtml(playbook.name)}.yml</span>
         </span>
-        <span class="pb-card-name">${escapeHtml(playbook.name)}</span>
-        <span class="pb-card-meta"><span>${playbook.taskCount} タスク</span><span>${modeLabel}</span><span>${escapeHtml(formatTime(playbook.updatedAt))} 更新</span></span>
-        <span class="pb-card-file">playbooks/${escapeHtml(playbook.name)}.yml</span>
-        <span class="pb-card-open">編集を開く →</span>
+        <span class="pb-target">${escapeHtml(playbook.target)}</span>
+        <span class="pb-card-meta">${playbook.taskCount} タスク ・ ${modeLabel} ・ ${escapeHtml(formatTime(playbook.updatedAt))} 更新</span>
+        <span class="pb-card-open" aria-hidden="true">→</span>
       </button>`;
     })
     .join('');
