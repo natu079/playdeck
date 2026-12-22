@@ -428,6 +428,13 @@ export function streamRun(id: string, req: IncomingMessage, res: ServerResponse)
   return true;
 }
 
+export function hasActiveRuns(): boolean {
+  for (const run of activeRuns.values()) {
+    if (!run.finished) return true;
+  }
+  return false;
+}
+
 export function cancelRun(id: string): boolean {
   const run = activeRuns.get(id);
   if (!run || run.finished || !run.child) return false;

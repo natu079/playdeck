@@ -28,6 +28,12 @@ import {
   readHistoryEntry,
   streamRun,
 } from './runner.ts';
+import {
+  checkForUpdate,
+  getUpdateStatus,
+  startUpdate,
+  streamUpdate,
+} from './updater.ts';
 
 const PORT = Number(process.env.PORT ?? 8788);
 const HOST = process.env.HOST ?? '127.0.0.1';
@@ -137,6 +143,24 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (path.startsWith('/api/')) {
     if (method === 'GET' && path === '/api/status') {
       sendJson(res, 200, getAnsibleStatus());
+      return;
+    }
+
+    // ---- updates
+    if (method === 'GET' && path === '/api/update/check') {
+      sendJson(res, 200, await checkForUpdate());
+      return;
+    }
+    if (method === 'GET' && path === '/api/update/status') {
+      sendJson(res, 200, getUpdateStatus());
+      return;
+    }
+    if (method === 'POST' && path === '/api/update') {
+      sendJson(res, 200, await startUpdate());
+      return;
+    }
+    if (method === 'GET' && path === '/api/update/stream') {
+      streamUpdate(req, res);
       return;
     }
 

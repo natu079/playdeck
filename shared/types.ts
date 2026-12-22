@@ -110,3 +110,53 @@ export interface StatusResponse {
     version: string | null;
   };
 }
+
+export interface VersionInfo {
+  branch: string | null;
+  sha: string | null;
+  short: string | null;
+  subject: string | null;
+  date: string | null;
+}
+
+export interface UpdateCommit {
+  sha: string;
+  subject: string;
+  author: string;
+  date: string;
+}
+
+export interface UpdateCheck {
+  git: boolean;
+  current: VersionInfo;
+  behind: number;
+  commits: UpdateCommit[];
+  dirty: string[];
+  checkedAt: string;
+  canUpdate: boolean;
+  reason?: string;
+  error?: string;
+}
+
+export type UpdateJobStatus = 'idle' | 'running' | 'success' | 'failed';
+
+export interface UpdateJobSummary {
+  status: UpdateJobStatus;
+  step: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationMs: number | null;
+  error: string | null;
+  restarting: boolean;
+}
+
+export interface UpdateJobState extends UpdateJobSummary {
+  log: RunLogChunk[];
+}
+
+export interface UpdateDoneEvent {
+  status: UpdateJobStatus;
+  error: string | null;
+  restarting: boolean;
+  durationMs: number | null;
+}

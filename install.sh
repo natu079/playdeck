@@ -190,13 +190,14 @@ After=network.target
 [Service]
 Type=simple
 ${account_lines}WorkingDirectory=${PROJECT_DIR}
+Environment=PLAYDECK_SYSTEMD=1
 Environment=NODE_ENV=production
 Environment=HOST=${HOST}
 Environment=PORT=${PORT}
 Environment=HOME=${SERVICE_HOME}
 Environment=PATH=$(dirname "$NODE_BIN"):/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ExecStart="${NODE_BIN}" "${PROJECT_DIR}/node_modules/tsx/dist/cli.mjs" "${PROJECT_DIR}/server/index.ts"
-Restart=on-failure
+Restart=always
 RestartSec=3
 
 [Install]

@@ -46,6 +46,12 @@
             <button type="button" id="tab-playbooks" class="tab" data-tab="playbooks">Playbook</button>
           </nav>
           <div id="ansible-status" class="status-pill">確認中…</div>
+          <button type="button" id="update-btn" class="theme-toggle update-btn" aria-label="アップデートを確認" title="アップデートを確認">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+          </button>
           <button type="button" id="theme-toggle" class="theme-toggle" aria-label="ダークモードに切り替える" title="ダークモードに切り替える">
             <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
@@ -317,6 +323,43 @@
         />
       </div>
       <div id="module-list" class="module-list"></div>
+    </dialog>
+
+    <dialog id="update-dialog" class="modal update-modal">
+      <div class="modal-head">
+        <h2>アップデート</h2>
+        <button type="button" id="update-close-x" class="modal-close" aria-label="閉じる">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="update-summary">
+          <div class="update-row">
+            <span class="update-label">現在のバージョン</span>
+            <div id="update-current" class="update-current">—</div>
+          </div>
+          <div class="update-row">
+            <span class="update-label">状態</span>
+            <span id="update-status" class="update-status">確認中…</span>
+          </div>
+        </div>
+        <ul id="update-commits" class="update-commits" hidden></ul>
+        <p id="update-message" class="update-message" hidden></p>
+        <div id="update-progress-wrap" hidden>
+          <div class="update-progress-head">
+            <span id="update-step" class="update-step"></span>
+            <span id="update-badge" class="run-badge" hidden></span>
+          </div>
+          <pre id="update-log" class="code console update-log"></pre>
+        </div>
+        <p class="hint">
+          更新は git pull → npm install → npm run build → サービス再起動 の順に実行します。
+          タスク実行中は更新できません。更新の前にローカルの未コミット変更は片付けてください。
+        </p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="update-close-btn" class="btn secondary">閉じる</button>
+        <button type="button" id="update-recheck-btn" class="btn secondary">再確認</button>
+        <button type="button" id="update-apply-btn" class="btn primary">更新する</button>
+      </div>
     </dialog>
 
     <div id="toast" class="toast" hidden></div>

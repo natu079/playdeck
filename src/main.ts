@@ -21,6 +21,10 @@ import type {
   RunRecord,
   RunStatus,
   StatusResponse,
+  UpdateCheck,
+  UpdateDoneEvent,
+  UpdateJobState,
+  UpdateJobSummary,
 } from '../shared/types.ts';
 
 // ---------------------------------------------------------------- helpers
@@ -196,6 +200,21 @@ const els = {
   moduleList: byId('module-list'),
 
   toast: byId('toast'),
+
+  updateBtn: byId<HTMLButtonElement>('update-btn'),
+  updateDialog: byId<HTMLDialogElement>('update-dialog'),
+  updateCloseX: byId<HTMLButtonElement>('update-close-x'),
+  updateCloseBtn: byId<HTMLButtonElement>('update-close-btn'),
+  updateRecheckBtn: byId<HTMLButtonElement>('update-recheck-btn'),
+  updateApplyBtn: byId<HTMLButtonElement>('update-apply-btn'),
+  updateCurrent: byId('update-current'),
+  updateStatus: byId('update-status'),
+  updateCommits: byId('update-commits'),
+  updateMessage: byId('update-message'),
+  updateProgressWrap: byId('update-progress-wrap'),
+  updateStep: byId('update-step'),
+  updateBadge: byId('update-badge'),
+  updateLog: byId('update-log'),
 };
 
 const hostSshFields = Array.from(document.querySelectorAll<HTMLElement>('#host-form .ssh-only'));
@@ -1799,12 +1818,352 @@ function bindEvents(): void {
     if (id) void showHistoryEntry(id);
   });
 
+  els.updateBtn.addEventListener('click', () => openUpdateDialog());
+  els.updateCloseX.addEventListener('click', () => els.updateDialog.close());
+  els.updateCloseBtn.addEventListener('click', () => els.updateDialog.close());
+  els.updateDialog.addEventListener('click', (event) => {
+    if (event.target === els.updateDialog && updateJob?.status !== 'running') els.updateDialog.close();
+  });
+  els.updateRecheckBtn.addEventListener('click', () => {
+    void checkUpdates();
+    void loadUpdateStatus();
+  });
+  els.updateApplyBtn.addEventListener('click', () => void startWebUpdate());
+
   window.addEventListener('beforeunload', (event) => {
     if (isDirty()) {
       event.preventDefault();
       event.returnValue = '';
     }
   });
+}
+
+// ---------------------------------------------------------------- update
+
+let updateCheck: UpdateCheck | null = null;
+let updateCheckError = '';
+let updateChecking = false;
+let updateJob: UpdateJobState | null = null;
+let updateStream: EventSource | null = null;
+let updateStreamPending = false;
+let restartPolling = false;
+
+const IDLE_UPDATE_STATUS: UpdateJobSummary = {
+  status: 'idle',
+  step: '',
+  startedAt: null,
+  finishedAt: null,
+  durationMs: null,
+  error: null,
+  restarting: false,
+};
+
+function formatVersion(current: UpdateCheck['current'] | undefined): string {
+  if (!current || !current.short) return '不明';
+  const branch = current.branch ?? 'detached';
+  const subject = current.subject ? ` — ${current.subject}` : '';
+  return `${branch} @ ${current.short}${subject}`;
+}
+
+function updateLogText(): string {
+  if (!updateJob) return '';
+  return updateJob.log.map((chunk) => chunk.text).join('');
+}
+
+function renderUpdateIndicator(): void {
+  const available = Boolean(updateCheck && updateCheck.git && updateCheck.behind > 0);
+  els.updateBtn.classList.toggle('has-update', available);
+  const label = available
+    ? `アップデートがあります（${updateCheck?.behind} 件）`
+    : 'アップデートを確認';
+  els.updateBtn.setAttribute('aria-label', label);
+  els.updateBtn.title = label;
+}
+
+function renderUpdateDialog(): void {
+  const current = updateCheck?.current;
+  els.updateCurrent.textContent = formatVersion(current);
+
+  let statusText = '';
+  let statusKind = '';
+  let message = '';
+  let messageKind: 'ok' | 'warn' | 'error' | '' = '';
+
+  const running = updateJob?.status === 'running';
+  const jobFailed = updateJob?.status === 'failed';
+
+  if (running) {
+    statusText = `更新中: ${updateJob?.step || '準備中'}`;
+    statusKind = 'warn';
+  } else if (jobFailed) {
+    statusText = '更新に失敗しました';
+    statusKind = 'err';
+    message = updateJob?.error ?? '';
+    messageKind = 'error';
+  } else if (updateJob?.status === 'success' && updateJob.restarting) {
+    statusText = '再起動しています…';
+    statusKind = 'warn';
+  } else if (updateChecking && !updateCheck) {
+    statusText = '確認中…';
+  } else if (updateCheckError) {
+    statusText = '確認に失敗しました';
+    statusKind = 'err';
+    message = updateCheckError;
+    messageKind = 'error';
+  } else if (updateCheck) {
+    if (!updateCheck.git) {
+      statusText = 'Git リポジトリではありません';
+      statusKind = 'warn';
+      if (updateCheck.reason) {
+        message = updateCheck.reason;
+        messageKind = 'warn';
+      }
+    } else if (updateCheck.error) {
+      statusText = '確認に失敗しました';
+      statusKind = 'err';
+      message = updateCheck.reason ?? updateCheck.error;
+      messageKind = 'error';
+    } else if (updateCheck.behind === 0) {
+      statusText = '最新です';
+      statusKind = 'ok';
+    } else {
+      statusText = `${updateCheck.behind} 件の更新があります`;
+      statusKind = 'warn';
+      if (updateCheck.dirty.length > 0) {
+        message = `ローカルに未コミットの変更があります: ${updateCheck.dirty.join(', ')}`;
+        messageKind = 'error';
+      } else if (updateCheck.reason) {
+        message = updateCheck.reason;
+        messageKind = 'warn';
+      }
+    }
+  } else {
+    statusText = '確認中…';
+  }
+
+  els.updateStatus.textContent = statusText;
+  els.updateStatus.className = `update-status ${statusKind}`.trim();
+
+  els.updateMessage.hidden = message === '';
+  els.updateMessage.textContent = message;
+  els.updateMessage.className = `update-message ${messageKind}`.trim();
+
+  const commits = updateCheck?.commits ?? [];
+  if (commits.length > 0 && (updateCheck?.behind ?? 0) > 0) {
+    els.updateCommits.hidden = false;
+    els.updateCommits.innerHTML = commits
+      .map(
+        (commit) =>
+          `<li><code>${escapeHtml(commit.sha)}</code><span>${escapeHtml(commit.subject)}</span><span class="update-commit-meta">${escapeHtml(commit.author)} · ${escapeHtml(formatTime(commit.date))}</span></li>`,
+      )
+      .join('');
+  } else {
+    els.updateCommits.hidden = true;
+    els.updateCommits.innerHTML = '';
+  }
+
+  const hasProgress = (updateJob && updateJob.status !== 'idle') || updateLogText() !== '';
+  els.updateProgressWrap.hidden = !hasProgress;
+  if (hasProgress && updateJob) {
+    els.updateStep.textContent = updateJob.step || '';
+    if (updateJob.status === 'running') setBadge(els.updateBadge, 'running', '更新中…');
+    else if (updateJob.status === 'success' && updateJob.restarting) setBadge(els.updateBadge, 'running', '再起動中…');
+    else if (updateJob.status === 'success') setBadge(els.updateBadge, 'success', '完了');
+    else setBadge(els.updateBadge, 'failed', '失敗');
+    renderLog(els.updateLog, updateLogText(), 'ログはまだありません。');
+  } else {
+    setBadge(els.updateBadge, '', '');
+  }
+
+  const restarting = updateJob?.status === 'success' && updateJob.restarting;
+  const busy = running || updateChecking || restarting;
+  els.updateRecheckBtn.disabled = busy;
+  els.updateCloseBtn.disabled = false;
+  els.updateApplyBtn.disabled = !updateCheck?.canUpdate || busy;
+  els.updateApplyBtn.textContent = running ? '更新中…' : restarting ? '再起動中…' : '更新する';
+}
+
+async function checkUpdates(): Promise<void> {
+  if (updateChecking) return;
+  updateChecking = true;
+  updateCheckError = '';
+  renderUpdateDialog();
+  try {
+    const check = await api<UpdateCheck>('/api/update/check');
+    updateCheck = check;
+  } catch (error) {
+    updateCheck = null;
+    updateCheckError = errorMessage(error);
+  } finally {
+    updateChecking = false;
+  }
+  renderUpdateIndicator();
+  renderUpdateDialog();
+}
+
+async function silentUpdateCheck(): Promise<void> {
+  try {
+    const check = await api<UpdateCheck>('/api/update/check');
+    updateCheck = check;
+    updateCheckError = '';
+  } catch {
+    // 起動時の静かな確認なので、失敗しても表示しない
+    return;
+  }
+  renderUpdateIndicator();
+  if (els.updateDialog.open) renderUpdateDialog();
+}
+
+async function loadUpdateStatus(): Promise<void> {
+  try {
+    const job = await api<UpdateJobState>('/api/update/status');
+    if (job.status === 'idle') {
+      updateJob = null;
+      renderUpdateDialog();
+      return;
+    }
+    if (job.status === 'running') {
+      updateJob = { ...job, log: [] };
+      renderUpdateDialog();
+      subscribeUpdateStream();
+      return;
+    }
+    updateJob = job;
+    renderUpdateDialog();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+function subscribeUpdateStream(): void {
+  if (updateStream || updateStreamPending) return;
+  updateStreamPending = true;
+  const source = new EventSource('/api/update/stream');
+  updateStream = source;
+  updateStreamPending = false;
+
+  source.addEventListener('line', (event) => {
+    if (updateStream !== source) return;
+    const chunk = JSON.parse((event as MessageEvent<string>).data) as RunLogChunk;
+    if (!updateJob) {
+      updateJob = { ...IDLE_UPDATE_STATUS, log: [] };
+    }
+    updateJob.log.push(chunk);
+    renderUpdateDialog();
+  });
+
+  source.addEventListener('state', (event) => {
+    if (updateStream !== source) return;
+    const state = JSON.parse((event as MessageEvent<string>).data) as UpdateJobSummary;
+    if (state.status === 'idle') return;
+    const existingLog = updateJob?.log ?? [];
+    updateJob = { ...state, log: existingLog };
+    renderUpdateDialog();
+  });
+
+  source.addEventListener('done', (event) => {
+    if (updateStream !== source) return;
+    const done = JSON.parse((event as MessageEvent<string>).data) as UpdateDoneEvent;
+    source.close();
+    updateStream = null;
+    if (updateJob) {
+      updateJob = {
+        ...updateJob,
+        status: done.status,
+        error: done.error,
+        restarting: done.restarting,
+        durationMs: done.durationMs,
+      };
+    }
+    renderUpdateDialog();
+    if (done.status === 'success') {
+      if (done.restarting) {
+        waitForRestart();
+      } else {
+        showToast('更新が完了しました。再起動すると反映されます');
+        void silentUpdateCheck();
+      }
+    }
+  });
+
+  source.onerror = () => {
+    if (updateStream !== source) return;
+    if (source.readyState === EventSource.CLOSED) {
+      updateStream = null;
+      // 再起動で接続が切れた可能性がある
+      if (updateJob?.status === 'success' && updateJob.restarting) waitForRestart();
+    }
+  };
+}
+
+function waitForRestart(): void {
+  if (restartPolling) return;
+  restartPolling = true;
+  els.updateStatus.textContent = '再起動しています…';
+  let attempts = 0;
+  const timer = window.setInterval(() => {
+    attempts += 1;
+    void fetch('/api/status', { cache: 'no-store' })
+      .then((response) => {
+        if (response.ok) {
+          window.clearInterval(timer);
+          restartPolling = false;
+          window.location.reload();
+        }
+      })
+      .catch(() => {
+        // まだ起動していない
+      });
+    if (attempts > 120) {
+      window.clearInterval(timer);
+      restartPolling = false;
+      showToast('再起動の完了を確認できませんでした。ページを再読み込みしてください', 'error');
+    }
+  }, 1000);
+}
+
+async function startWebUpdate(): Promise<void> {
+  if (!updateCheck?.canUpdate) return;
+  const confirmed = window.confirm(
+    `Playdeck をアップデートします。\n${updateCheck.behind} 件の更新を適用し、サービスを再起動します。よろしいですか？`,
+  );
+  if (!confirmed) return;
+
+  updateJob = {
+    ...IDLE_UPDATE_STATUS,
+    status: 'running',
+    step: '準備中',
+    startedAt: new Date().toISOString(),
+    log: [],
+  };
+  renderUpdateDialog();
+  subscribeUpdateStream();
+  try {
+    await api('/api/update', jsonRequest('POST', {}));
+  } catch (error) {
+    const message = errorMessage(error);
+    if (updateStream) {
+      updateStream.close();
+      updateStream = null;
+    }
+    if (updateJob) {
+      updateJob = { ...updateJob, status: 'failed', step: '失敗', error: message };
+    }
+    renderUpdateDialog();
+    showToast(message, 'error');
+  }
+}
+
+function openUpdateDialog(): void {
+  if (els.updateDialog.open) return;
+  renderUpdateDialog();
+  els.updateDialog.showModal();
+  if (!updateJob || updateJob.status !== 'running') {
+    void checkUpdates();
+    void loadUpdateStatus();
+  } else if (updateStream) {
+    renderUpdateDialog();
+  }
 }
 
 // ---------------------------------------------------------------- init
@@ -1835,6 +2194,7 @@ async function init(): Promise<void> {
     renderHistory();
     pbScreen = 'list';
     updatePlaybookScreens();
+    void silentUpdateCheck();
   } catch (error) {
     console.error(error);
     els.setupWarning.hidden = false;
