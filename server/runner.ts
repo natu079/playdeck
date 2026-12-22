@@ -12,6 +12,7 @@ import type {
   RunStatus,
   StatusResponse,
 } from '../shared/types.ts';
+import { ansibleEnv } from './ansibleEnv.ts';
 import { InputError } from './errors.ts';
 import { findHost, getInventory, writeInventoryYaml } from './inventory.ts';
 import { DATA_DIR, HISTORY_FILE, INVENTORY_YAML, ROOT, RUNS_DIR } from './paths.ts';
@@ -237,12 +238,10 @@ function finalize(run: ActiveRun, status: RunStatus, exitCode: number | null): v
 function launchRun(run: ActiveRun, binary: string, args: string[], cwd: string): string {
   activeRuns.set(run.id, run);
 
-  const env = {
-    ...process.env,
+  const env = ansibleEnv({
     ANSIBLE_NOCOLOR: '1',
     ANSIBLE_PYTHON_INTERPRETER: 'auto_silent',
-    PYTHONWARNINGS: 'ignore',
-  };
+  });
 
   let child: ChildProcessWithoutNullStreams;
   try {

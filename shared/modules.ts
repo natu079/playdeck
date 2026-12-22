@@ -1,6 +1,6 @@
 import type { ParamValue } from './types.ts';
 
-export type ModuleFieldType = 'text' | 'textarea' | 'select' | 'boolean' | 'number' | 'list';
+export type ModuleFieldType = 'text' | 'textarea' | 'select' | 'boolean' | 'number' | 'list' | 'yaml';
 
 export interface ModuleFieldOption {
   value: string;
@@ -17,6 +17,8 @@ export interface ModuleField {
   help?: string;
   options?: ModuleFieldOption[];
   omitValues?: Array<string | boolean>;
+  omitDefault?: boolean;
+  allowEmpty?: boolean;
   format?: 'mode' | 'toggle';
   absolute?: boolean;
   rows?: number;
@@ -31,7 +33,16 @@ export interface ModuleDef {
   fields: ModuleField[];
 }
 
-export const MODULES: ModuleDef[] = [
+export interface ModuleSummary {
+  name: string;
+  label: string;
+  description: string;
+  category: string;
+  icon: string;
+  curated: boolean;
+}
+
+export const CURATED_MODULES: ModuleDef[] = [
   {
     name: 'ansible.builtin.ping',
     label: '疎通確認',
@@ -676,16 +687,24 @@ export const MODULES: ModuleDef[] = [
   },
 ];
 
-export function findModule(name: string): ModuleDef | undefined {
-  return MODULES.find((mod) => mod.name === name);
+export const CURATED_MODULE_MAP: ReadonlyMap<string, ModuleDef> = new Map(
+  CURATED_MODULES.map((mod) => [mod.name, mod]),
+);
+
+export function findCuratedModule(name: string): ModuleDef | undefined {
+  return CURATED_MODULE_MAP.get(name);
 }
 
 export function fieldDefault(field: ModuleField): ParamValue {
   if (field.type === 'boolean') return field.default === true;
+  if (field.type === 'select') {
+    if (typeof field.default === 'string') return field.default;
+    if (field.required && field.options && field.options.length > 0) {
+      return field.options[0].value;
+    }
+    return '';
+  }
   if (typeof field.default === 'string') return field.default;
   if (typeof field.default === 'number') return String(field.default);
-  if (field.type === 'select' && field.options && field.options.length > 0) {
-    return field.options[0].value;
-  }
   return '';
 }

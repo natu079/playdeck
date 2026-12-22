@@ -33,6 +33,16 @@ export interface PlaybookTask {
   loop?: string;
   register?: string;
   ignoreErrors?: boolean;
+  become?: 'yes' | 'no';
+  delegateTo?: string;
+  runOnce?: boolean;
+  tags?: string;
+  retries?: string;
+  delay?: string;
+  until?: string;
+  changedWhen?: string;
+  failedWhen?: string;
+  noLog?: boolean;
 }
 
 export interface Playbook {

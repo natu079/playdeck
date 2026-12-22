@@ -1,5 +1,10 @@
 import './style.css';
-import { MODULES, findModule, type ModuleField } from '../shared/modules.ts';
+import {
+  findCuratedModule,
+  type ModuleDef,
+  type ModuleField,
+  type ModuleSummary,
+} from '../shared/modules.ts';
 import {
   createTask,
   generatePlaybookYaml,
@@ -194,6 +199,11 @@ const els = {
   moduleCloseBtn: byId<HTMLButtonElement>('module-close-btn'),
   moduleSearch: byId<HTMLInputElement>('module-search'),
   moduleList: byId('module-list'),
+  collectionForm: byId<HTMLFormElement>('collection-form'),
+  collectionName: byId<HTMLInputElement>('collection-name'),
+  collectionInstallBtn: byId<HTMLButtonElement>('collection-install-btn'),
+  collectionList: byId('collection-list'),
+  collectionOutput: byId('collection-output'),
 
   toast: byId('toast'),
 };
@@ -223,6 +233,79 @@ let runLogText = '';
 
 let history: HistorySummary[] = [];
 let toastTimer: number | undefined;
+
+let moduleCatalog: ModuleSummary[] = [];
+const moduleDefs = new Map<string, ModuleDef>();
+let installedCollections: Array<{ name: string; version: string }> = [];
+
+// ---------------------------------------------------------------- modules
+
+function getKnownModule(name: string): ModuleDef | undefined {
+  return moduleDefs.get(name) ?? findCuratedModule(name);
+}
+
+function synthesizeModuleDef(task: PlaybookTask): ModuleDef {
+  const fields: ModuleField[] = [];
+  for (const [key, value] of Object.entries(task.params)) {
+    if (typeof value === 'boolean') {
+      fields.push({ name: key, label: key, type: 'boolean', default: false });
+    } else if (typeof value === 'string' && value.includes('\n')) {
+      fields.push({ name: key, label: key, type: 'textarea', rows: 3 });
+    } else {
+      fields.push({ name: key, label: key, type: 'text' });
+    }
+  }
+  const short = task.module.split('.').pop() ?? task.module;
+  return {
+    name: task.module,
+    label: short,
+    description: 'モジュール定義を取得できませんでした（未インストールのコレクションの可能性があります）',
+    category: '未取得',
+    icon: 'terminal',
+    fields,
+  };
+}
+
+function moduleForTask(task: PlaybookTask): ModuleDef {
+  return getKnownModule(task.module) ?? synthesizeModuleDef(task);
+}
+
+function lookupForPlaybook(playbook: Playbook): (name: string) => ModuleDef | undefined {
+  const fallback = new Map<string, ModuleDef>();
+  for (const task of playbook.tasks) {
+    if (getKnownModule(task.module)) continue;
+    fallback.set(task.module, synthesizeModuleDef(task));
+  }
+  return (name) => getKnownModule(name) ?? fallback.get(name);
+}
+
+async function ensureModuleDefs(names: string[]): Promise<void> {
+  const missing = [...new Set(names)].filter((name) => name && !getKnownModule(name));
+  if (missing.length === 0) return;
+  try {
+    const data = await api<{ modules: Record<string, ModuleDef> }>(
+      '/api/modules/batch',
+      jsonRequest('POST', { names: missing }),
+    );
+    for (const [name, def] of Object.entries(data.modules ?? {})) {
+      if (def && typeof def === 'object' && Array.isArray(def.fields)) {
+        moduleDefs.set(name, def);
+      }
+    }
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+async function refreshModuleCatalog(): Promise<void> {
+  try {
+    const data = await api<{ modules: ModuleSummary[] }>('/api/modules');
+    moduleCatalog = data.modules;
+    if (els.moduleDialog.open) renderModuleList();
+  } catch (error) {
+    console.error(error);
+  }
+}
 
 // ---------------------------------------------------------------- theme
 
@@ -803,25 +886,32 @@ function renderTaskField(task: PlaybookTask, field: ModuleField, taskIndex: numb
   }
 
   const value = typeof raw === 'string' ? raw : '';
-  const placeholder = escapeHtml(field.placeholder ?? '');
+  const isTextarea = field.type === 'textarea' || field.type === 'yaml';
+  const placeholder = escapeHtml(
+    field.placeholder ?? (field.type === 'yaml' ? '{"key": "value"} または YAML' : ''),
+  );
   const required = field.required ? '<span class="req">必須</span>' : '';
   let control: string;
 
-  if (field.type === 'textarea') {
-    control = `<textarea id="${id}" data-param="${escapeHtml(field.name)}" rows="${field.rows ?? 3}" placeholder="${placeholder}" spellcheck="false">${escapeHtml(value)}</textarea>`;
+  if (isTextarea) {
+    const rows = field.rows ?? (field.type === 'yaml' ? 4 : 3);
+    control = `<textarea id="${id}" data-param="${escapeHtml(field.name)}" rows="${rows}" placeholder="${placeholder}" spellcheck="false">${escapeHtml(value)}</textarea>`;
   } else if (field.type === 'select') {
-    const options = (field.options ?? [])
-      .map(
-        (option) =>
-          `<option value="${escapeHtml(option.value)}" ${option.value === value ? 'selected' : ''}>${escapeHtml(option.label)}</option>`,
-      )
-      .join('');
-    control = `<select id="${id}" data-param="${escapeHtml(field.name)}">${options}</select>`;
+    const optionsHtml: string[] = [];
+    if (field.allowEmpty) {
+      optionsHtml.push(`<option value="" ${value === '' ? 'selected' : ''}>（未指定）</option>`);
+    }
+    for (const option of field.options ?? []) {
+      optionsHtml.push(
+        `<option value="${escapeHtml(option.value)}" ${option.value === value ? 'selected' : ''}>${escapeHtml(option.label)}</option>`,
+      );
+    }
+    control = `<select id="${id}" data-param="${escapeHtml(field.name)}">${optionsHtml.join('')}</select>`;
   } else {
     control = `<input type="text" id="${id}" data-param="${escapeHtml(field.name)}" value="${escapeHtml(value)}" placeholder="${placeholder}" spellcheck="false" />`;
   }
 
-  const span = field.type === 'textarea' ? ' span-2' : '';
+  const span = isTextarea ? ' span-2' : '';
   return `<div class="field${span}">
     <label for="${id}">${escapeHtml(field.label)}${required}</label>
     ${control}
@@ -838,8 +928,8 @@ function renderTaskList(): void {
   }
   els.taskList.innerHTML = tasks
     .map((task, index) => {
-      const mod = findModule(task.module);
-      const hasError = validateTask(task).length > 0;
+      const mod = moduleForTask(task);
+      const hasError = validateTask(task, getKnownModule(task.module)).length > 0;
       const active = task.id === selectedTaskId;
       return `<button type="button" class="task-item${active ? ' active' : ''}" data-task-id="${escapeHtml(task.id)}">
         <span class="task-item-index">${index + 1}</span>
@@ -868,8 +958,10 @@ function renderTaskDetail(): void {
   }
 
   const task = tasks[index];
-  const mod = findModule(task.module);
-  const fieldsHtml = mod ? mod.fields.map((field) => renderTaskField(task, field, index)).join('') : '';
+  const mod = moduleForTask(task);
+  const fieldsHtml = mod.fields.map((field) => renderTaskField(task, field, index)).join('');
+  const becomeYes = task.become === 'yes' ? 'selected' : '';
+  const becomeNo = task.become === 'no' ? 'selected' : '';
   els.taskDetail.innerHTML = `<div class="task-detail-head">
       <div>
         <div class="task-detail-title">タスク ${index + 1}</div>
@@ -892,7 +984,7 @@ function renderTaskDetail(): void {
       </div>
       <div class="fields task-fields">${fieldsHtml}</div>
       <details class="task-advanced">
-        <summary>詳細設定（when・loop・register など）</summary>
+        <summary>詳細設定（条件・ループ・タスクオプション）</summary>
         <div class="fields task-fields">
           <div class="field">
             <label for="tf-${index}-when">when（実行条件）</label>
@@ -902,10 +994,58 @@ function renderTaskDetail(): void {
             <label for="tf-${index}-register">register（結果を変数に保存）</label>
             <input type="text" id="tf-${index}-register" data-advanced="register" value="${escapeHtml(task.register ?? '')}" placeholder="result" spellcheck="false" />
           </div>
+          <div class="field">
+            <label for="tf-${index}-become">become（タスク個別の sudo 切替）</label>
+            <select id="tf-${index}-become" data-advanced="become">
+              <option value="" ${!task.become ? 'selected' : ''}>Playbook の設定に従う</option>
+              <option value="yes" ${becomeYes}>有効にする</option>
+              <option value="no" ${becomeNo}>無効にする</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="tf-${index}-delegateTo">delegate_to（別ホストで実行）</label>
+            <input type="text" id="tf-${index}-delegateTo" data-advanced="delegateTo" value="${escapeHtml(task.delegateTo ?? '')}" placeholder="localhost" spellcheck="false" />
+          </div>
           <div class="field span-2">
             <label for="tf-${index}-loop">loop（繰り返し項目）</label>
             <textarea id="tf-${index}-loop" data-advanced="loop" rows="3" placeholder="1行に1項目。例:&#10;git&#10;curl" spellcheck="false">${escapeHtml(task.loop ?? '')}</textarea>
             <p class="hint">1行に1項目（カンマ区切りも可）。パラメータ内では {{ item }} で参照できます。</p>
+          </div>
+          <div class="field">
+            <label for="tf-${index}-tags">tags（カンマ区切り）</label>
+            <input type="text" id="tf-${index}-tags" data-advanced="tags" value="${escapeHtml(task.tags ?? '')}" placeholder="setup, web" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label for="tf-${index}-until">until（成功になる条件）</label>
+            <input type="text" id="tf-${index}-until" data-advanced="until" value="${escapeHtml(task.until ?? '')}" placeholder="result.rc == 0" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label for="tf-${index}-retries">retries（再試行回数）</label>
+            <input type="text" id="tf-${index}-retries" data-advanced="retries" value="${escapeHtml(task.retries ?? '')}" placeholder="3" inputmode="numeric" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label for="tf-${index}-delay">delay（待機秒）</label>
+            <input type="text" id="tf-${index}-delay" data-advanced="delay" value="${escapeHtml(task.delay ?? '')}" placeholder="5" inputmode="numeric" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label for="tf-${index}-changedWhen">changed_when（変更判定）</label>
+            <input type="text" id="tf-${index}-changedWhen" data-advanced="changedWhen" value="${escapeHtml(task.changedWhen ?? '')}" placeholder="false" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label for="tf-${index}-failedWhen">failed_when（失敗判定）</label>
+            <input type="text" id="tf-${index}-failedWhen" data-advanced="failedWhen" value="${escapeHtml(task.failedWhen ?? '')}" placeholder="false" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label class="check">
+              <input type="checkbox" data-advanced="runOnce" ${task.runOnce ? 'checked' : ''} />
+              <span>1回だけ実行する (run_once)</span>
+            </label>
+          </div>
+          <div class="field">
+            <label class="check">
+              <input type="checkbox" data-advanced="noLog" ${task.noLog ? 'checked' : ''} />
+              <span>ログに値を出さない (no_log)</span>
+            </label>
           </div>
           <div class="field span-2">
             <label class="check">
@@ -952,7 +1092,7 @@ function updateBuilderValidation(): void {
   if (nameError) errors.push(nameError);
 
   activePlaybook.tasks.forEach((task, index) => {
-    const taskErrors = validateTask(task);
+    const taskErrors = validateTask(task, getKnownModule(task.module));
     for (const error of taskErrors) errors.push(`タスク${index + 1}: ${error}`);
     const item = findTaskItem(task.id);
     if (item) {
@@ -976,7 +1116,7 @@ function updateBuilderValidation(): void {
 
 function updatePreview(): void {
   if (!activePlaybook || activePlaybook.mode !== 'builder') return;
-  els.yamlPreview.innerHTML = highlightYaml(generatePlaybookYaml(activePlaybook));
+  els.yamlPreview.innerHTML = highlightYaml(generatePlaybookYaml(activePlaybook, lookupForPlaybook(activePlaybook)));
 }
 
 function afterPlaybookChange(structural = false): void {
@@ -1047,6 +1187,7 @@ async function selectPlaybook(id: string, force = false): Promise<void> {
   if (!force && !confirmDiscardChanges()) return;
   try {
     const playbook = await api<Playbook>(`/api/playbooks/${encodeURIComponent(id)}`);
+    await ensureModuleDefs(playbook.tasks.map((task) => task.module));
     activePlaybook = playbook;
     savedSnapshot = snapshotPlaybook(playbook);
     selectedTaskId = playbook.tasks[0]?.id ?? null;
@@ -1149,13 +1290,13 @@ function setPlaybookMode(mode: PlaybookMode): void {
   if (!activePlaybook || activePlaybook.mode === mode) return;
 
   if (mode === 'yaml') {
-    activePlaybook.yaml = generatePlaybookYaml(activePlaybook);
+    activePlaybook.yaml = generatePlaybookYaml(activePlaybook, lookupForPlaybook(activePlaybook));
     activePlaybook.mode = 'yaml';
     renderEditorAll();
     return;
   }
 
-  const generated = generatePlaybookYaml(activePlaybook);
+  const generated = generatePlaybookYaml(activePlaybook, lookupForPlaybook(activePlaybook));
   if (activePlaybook.yaml.trim() !== generated.trim()) {
     const confirmed = window.confirm(
       '直接編集した YAML は破棄され、ビルダーの内容に戻ります。よろしいですか？',
@@ -1201,12 +1342,23 @@ function handleTaskFieldEvent(event: Event): void {
 
   const advanced = target.dataset.advanced;
   if (!advanced) return;
+  const checked = target instanceof HTMLInputElement && target.type === 'checkbox' ? target.checked : false;
   if (advanced === 'when') task.when = target.value;
   else if (advanced === 'loop') task.loop = target.value;
   else if (advanced === 'register') task.register = target.value;
-  else if (advanced === 'ignoreErrors') {
-    task.ignoreErrors = target instanceof HTMLInputElement ? target.checked : false;
-  }
+  else if (advanced === 'ignoreErrors') task.ignoreErrors = checked;
+  else if (advanced === 'become') {
+    if (target.value === 'yes' || target.value === 'no') task.become = target.value;
+    else delete task.become;
+  } else if (advanced === 'delegateTo') task.delegateTo = target.value;
+  else if (advanced === 'runOnce') task.runOnce = checked;
+  else if (advanced === 'tags') task.tags = target.value;
+  else if (advanced === 'retries') task.retries = target.value;
+  else if (advanced === 'delay') task.delay = target.value;
+  else if (advanced === 'until') task.until = target.value;
+  else if (advanced === 'changedWhen') task.changedWhen = target.value;
+  else if (advanced === 'failedWhen') task.failedWhen = target.value;
+  else if (advanced === 'noLog') task.noLog = checked;
   afterPlaybookChange(false);
 }
 
@@ -1249,17 +1401,19 @@ function handleTaskActionClick(event: MouseEvent): void {
 
 function renderModuleList(): void {
   const query = els.moduleSearch.value.trim().toLowerCase();
-  const filtered = MODULES.filter((mod) => {
+  const filtered = moduleCatalog.filter((mod) => {
     if (!query) return true;
     return `${mod.label} ${mod.name} ${mod.description} ${mod.category}`.toLowerCase().includes(query);
   });
 
   if (filtered.length === 0) {
-    els.moduleList.innerHTML = '<div class="empty-state">該当するモジュールがありません。</div>';
+    els.moduleList.innerHTML =
+      '<div class="empty-state">該当するモジュールがありません。検索語を変えるか、コレクションを追加してください。</div>';
     return;
   }
 
-  els.moduleList.innerHTML = filtered
+  const shown = filtered.slice(0, 240);
+  const html = shown
     .map(
       (mod) => `<button type="button" class="module-item" data-module-name="${escapeHtml(mod.name)}">
         <span class="module-icon">${iconSvg(mod.icon)}</span>
@@ -1271,12 +1425,42 @@ function renderModuleList(): void {
       </button>`,
     )
     .join('');
+  const more =
+    filtered.length > shown.length
+      ? `<div class="module-more-note">他 ${filtered.length - shown.length} 件あります。検索で絞り込んでください。</div>`
+      : '';
+  els.moduleList.innerHTML = html + more;
+}
+
+function renderCollections(): void {
+  if (installedCollections.length === 0) {
+    els.collectionList.innerHTML =
+      '<span class="collection-empty">追加コレクションなし（ansible-core の組み込みモジュールのみ）</span>';
+    return;
+  }
+  els.collectionList.innerHTML = installedCollections
+    .map(
+      (collection) =>
+        `<span class="collection-chip">${escapeHtml(collection.name)}<span>${escapeHtml(collection.version)}</span></span>`,
+    )
+    .join('');
+}
+
+async function loadCollections(): Promise<void> {
+  try {
+    const data = await api<{ collections: Array<{ name: string; version: string }> }>('/api/collections');
+    installedCollections = data.collections;
+    renderCollections();
+  } catch (error) {
+    console.error(error);
+  }
 }
 
 function openModuleDialog(): void {
   if (!activePlaybook || activePlaybook.mode !== 'builder') return;
   els.moduleSearch.value = '';
   renderModuleList();
+  void loadCollections();
   els.moduleDialog.showModal();
   els.moduleSearch.focus();
 }
@@ -1625,12 +1809,61 @@ function bindEvents(): void {
   els.moduleList.addEventListener('click', (event) => {
     const item = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-module-name]') : null;
     const moduleName = item?.dataset.moduleName;
-    if (!moduleName || !activePlaybook || activePlaybook.mode !== 'builder') return;
-    const task = createTask(moduleName, newId());
-    activePlaybook.tasks.push(task);
-    selectedTaskId = task.id;
-    els.moduleDialog.close();
-    afterPlaybookChange(true);
+    const playbook = activePlaybook;
+    if (!moduleName || !playbook || playbook.mode !== 'builder') return;
+    void (async () => {
+      try {
+        let mod = getKnownModule(moduleName);
+        if (!mod) {
+          await ensureModuleDefs([moduleName]);
+          mod = getKnownModule(moduleName);
+        }
+        if (!mod) {
+          showToast(`モジュール「${moduleName}」の定義を取得できませんでした`, 'error');
+          return;
+        }
+        if (activePlaybook !== playbook || playbook.mode !== 'builder') return;
+        const task = createTask(mod, newId());
+        playbook.tasks.push(task);
+        selectedTaskId = task.id;
+        els.moduleDialog.close();
+        afterPlaybookChange(true);
+      } catch (error) {
+        showToast(errorMessage(error), 'error');
+      }
+    })();
+  });
+
+  els.collectionForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = els.collectionName.value.trim();
+    if (!name) return;
+    void (async () => {
+      els.collectionInstallBtn.disabled = true;
+      els.collectionInstallBtn.textContent = 'インストール中…';
+      els.collectionOutput.hidden = true;
+      try {
+        const result = await api<{
+          output: string;
+          collections: Array<{ name: string; version: string }>;
+        }>('/api/collections/install', jsonRequest('POST', { name }));
+        installedCollections = result.collections;
+        renderCollections();
+        els.collectionName.value = '';
+        els.collectionOutput.textContent = result.output || 'インストールしました';
+        els.collectionOutput.hidden = false;
+        await refreshModuleCatalog();
+        showToast(`コレクション「${name}」をインストールしました`);
+      } catch (error) {
+        const message = errorMessage(error);
+        els.collectionOutput.textContent = message;
+        els.collectionOutput.hidden = false;
+        showToast('コレクションのインストールに失敗しました', 'error');
+      } finally {
+        els.collectionInstallBtn.disabled = false;
+        els.collectionInstallBtn.textContent = 'インストール';
+      }
+    })();
   });
 
   els.syntaxBtn.addEventListener('click', () => void runPlaybook('syntax'));
@@ -1661,16 +1894,18 @@ async function init(): Promise<void> {
   renderLog(els.consoleOutput, '', EMPTY_CONSOLE);
 
   try {
-    const [status, inventoryData, playbooksData, historyData] = await Promise.all([
+    const [status, inventoryData, playbooksData, historyData, modulesData] = await Promise.all([
       api<StatusResponse>('/api/status'),
       api<Inventory>('/api/inventory'),
       api<{ playbooks: PlaybookSummary[] }>('/api/playbooks'),
       api<{ entries: HistorySummary[] }>('/api/history'),
+      api<{ modules: ModuleSummary[] }>('/api/modules'),
     ]);
 
     inventory = inventoryData;
     playbooks = playbooksData.playbooks;
     history = historyData.entries;
+    moduleCatalog = modulesData.modules;
 
     renderStatus(status);
     renderInventory();

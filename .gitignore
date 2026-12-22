@@ -7,3 +7,4 @@ data/inventory.yml
 data/playbooks.json
 data/history.json
 playbooks/
+collections/

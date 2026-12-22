@@ -1,31 +1,39 @@
-import { fieldDefault, findModule, type ModuleField } from './modules.ts';
+import { fieldDefault, type ModuleDef, type ModuleField } from './modules.ts';
 import type { Params, Playbook, PlaybookTask } from './types.ts';
+
+export type ModuleLookup = (name: string) => ModuleDef | undefined;
 
 export function isValidPlaybookName(name: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name);
 }
 
-export function defaultParamsForModule(moduleName: string): Params {
-  const mod = findModule(moduleName);
+export function defaultParamsForModule(mod: ModuleDef): Params {
   const params: Params = {};
-  if (!mod) return params;
   for (const field of mod.fields) {
     params[field.name] = fieldDefault(field);
   }
   return params;
 }
 
-export function createTask(moduleName: string, id: string): PlaybookTask {
-  const mod = findModule(moduleName);
+export function createTask(mod: ModuleDef, id: string): PlaybookTask {
   return {
     id,
-    name: mod?.label ?? moduleName,
-    module: moduleName,
-    params: defaultParamsForModule(moduleName),
+    name: mod.label,
+    module: mod.name,
+    params: defaultParamsForModule(mod),
     when: '',
     loop: '',
     register: '',
     ignoreErrors: false,
+    delegateTo: '',
+    runOnce: false,
+    tags: '',
+    retries: '',
+    delay: '',
+    until: '',
+    changedWhen: '',
+    failedWhen: '',
+    noLog: false,
   };
 }
 
@@ -39,11 +47,24 @@ export function getFieldValue(field: ModuleField, params: Params): string | bool
   if (typeof value === 'string') return value;
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (typeof field.default === 'string') return field.default;
+  if (typeof field.default === 'number') return String(field.default);
   return '';
 }
 
-function parseList(value: string): string[] {
-  return value
+function parseListItems(value: string): string[] {
+  const trimmed = value.trim();
+  if (trimmed === '') return [];
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        return parsed.map((item) => (typeof item === 'string' ? item : JSON.stringify(item)));
+      }
+    } catch {
+      // JSON でなければ通常の区切りとして扱う
+    }
+  }
+  return trimmed
     .split(/[\s,]+/)
     .map((item) => item.trim())
     .filter(Boolean);
@@ -56,13 +77,12 @@ function parseLoop(value: string): string[] {
     .filter(Boolean);
 }
 
-export function validateTask(task: PlaybookTask): string[] {
+export function validateTask(task: PlaybookTask, mod: ModuleDef | undefined): string[] {
   const errors: string[] = [];
   if (!task.name || !task.name.trim()) errors.push('タスク名を入力してください');
 
-  const mod = findModule(task.module);
   if (!mod) {
-    errors.push(`未対応のモジュールです: ${task.module}`);
+    errors.push(`モジュール「${task.module}」の定義が見つかりません。コレクションがインストールされているか確認してください`);
     return errors;
   }
 
@@ -86,7 +106,7 @@ export function validateTask(task: PlaybookTask): string[] {
       errors.push(`「${field.label}」は数値で入力してください`);
     }
 
-    if (field.type === 'list' && field.required && parseList(text).length === 0) {
+    if (field.type === 'list' && field.required && parseListItems(text).length === 0) {
       errors.push(`「${field.label}」を入力してください`);
     }
 
@@ -108,6 +128,16 @@ export function validateTask(task: PlaybookTask): string[] {
     errors.push('register の変数名は半角英数字と _ で入力してください');
   }
 
+  for (const [key, label] of [
+    ['retries', 'retries'],
+    ['delay', 'delay'],
+  ] as const) {
+    const raw = (task[key] ?? '').trim();
+    if (raw && !/^\d+$/.test(raw)) {
+      errors.push(`${label} は 0 以上の整数で入力してください`);
+    }
+  }
+
   return errors;
 }
 
@@ -115,62 +145,99 @@ function q(value: string): string {
   return JSON.stringify(value);
 }
 
-function formatField(field: ModuleField, raw: string | boolean): string | null {
+type FormattedValue = { inline: string } | { block: string };
+
+function formatFieldValue(field: ModuleField, raw: string | boolean): FormattedValue | null {
   if (field.type === 'boolean') {
     const value = raw === true;
+    if (field.omitDefault && value === (field.default === true)) return null;
     if (field.omitValues?.includes(value)) return null;
-    return value ? 'true' : 'false';
+    return { inline: value ? 'true' : 'false' };
   }
 
   const value = typeof raw === 'string' ? raw : String(raw);
   const trimmed = value.trim();
   if (trimmed === '') return null;
+
+  if (field.omitDefault && field.default !== undefined && typeof field.default !== 'boolean') {
+    if (String(field.default) === trimmed) return null;
+  }
   if (field.omitValues?.some((item) => String(item) === trimmed)) return null;
 
   if (field.format === 'toggle') {
-    if (trimmed === 'yes') return 'true';
-    if (trimmed === 'no') return 'false';
+    if (trimmed === 'yes') return { inline: 'true' };
+    if (trimmed === 'no') return { inline: 'false' };
     return null;
   }
 
   if (field.format === 'mode') {
     const normalized = trimmed.length === 3 ? `0${trimmed}` : trimmed;
-    return q(normalized);
+    return { inline: q(normalized) };
+  }
+
+  if (field.type === 'yaml') {
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        const parsed: unknown = JSON.parse(trimmed);
+        return { inline: JSON.stringify(parsed) };
+      } catch {
+        // JSON でなければ YAML ブロックとして扱う
+      }
+    }
+    if (trimmed.includes('\n')) return { block: trimmed };
+    return { inline: trimmed };
   }
 
   if (field.type === 'list') {
-    const items = parseList(trimmed);
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed: unknown = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return { inline: JSON.stringify(parsed) };
+      } catch {
+        // JSON でなければ通常の区切りとして扱う
+      }
+    }
+    const items = parseListItems(trimmed);
     if (items.length === 0) return null;
-    return `[${items.map(q).join(', ')}]`;
+    return { inline: `[${items.map(q).join(', ')}]` };
   }
 
   if (field.type === 'number') {
     const parsed = Number(trimmed);
-    return Number.isFinite(parsed) ? String(parsed) : q(trimmed);
+    return { inline: Number.isFinite(parsed) ? String(parsed) : q(trimmed) };
   }
 
-  return q(field.type === 'textarea' ? value : trimmed);
+  return { inline: q(field.type === 'textarea' ? value : trimmed) };
 }
 
-function generateTaskLines(task: PlaybookTask, indent: string): string[] {
-  const mod = findModule(task.module);
-  if (!mod) return [];
-
+function generateTaskLines(task: PlaybookTask, indent: string, lookup: ModuleLookup): string[] {
+  const mod = lookup(task.module);
   const lines: string[] = [];
-  lines.push(`${indent}- name: ${q(task.name.trim() || mod.label)}`);
+  lines.push(`${indent}- name: ${q(task.name.trim() || mod?.label || task.module)}`);
 
-  const args: Array<[string, string]> = [];
-  for (const field of mod.fields) {
-    const formatted = formatField(field, getFieldValue(field, task.params));
-    if (formatted !== null) args.push([field.name, formatted]);
-  }
-
-  if (args.length === 0) {
-    lines.push(`${indent}  ${mod.name}: {}`);
+  if (!mod) {
+    lines.push(`${indent}  ${task.module}: {}`);
   } else {
-    lines.push(`${indent}  ${mod.name}:`);
-    for (const [key, value] of args) {
-      lines.push(`${indent}    ${key}: ${value}`);
+    const args: Array<{ key: string; formatted: FormattedValue }> = [];
+    for (const field of mod.fields) {
+      const formatted = formatFieldValue(field, getFieldValue(field, task.params));
+      if (formatted !== null) args.push({ key: field.name, formatted });
+    }
+
+    if (args.length === 0) {
+      lines.push(`${indent}  ${mod.name}: {}`);
+    } else {
+      lines.push(`${indent}  ${mod.name}:`);
+      for (const arg of args) {
+        if ('inline' in arg.formatted) {
+          lines.push(`${indent}    ${arg.key}: ${arg.formatted.inline}`);
+        } else {
+          lines.push(`${indent}    ${arg.key}:`);
+          for (const blockLine of arg.formatted.block.split('\n')) {
+            lines.push(`${indent}      ${blockLine}`);
+          }
+        }
+      }
     }
   }
 
@@ -187,12 +254,50 @@ function generateTaskLines(task: PlaybookTask, indent: string): string[] {
 
   const register = (task.register ?? '').trim();
   if (register) lines.push(`${indent}  register: ${q(register)}`);
+
+  const delegateTo = (task.delegateTo ?? '').trim();
+  if (delegateTo) lines.push(`${indent}  delegate_to: ${q(delegateTo)}`);
+
+  if (task.runOnce) lines.push(`${indent}  run_once: true`);
+
+  if (task.become === 'yes') lines.push(`${indent}  become: true`);
+  else if (task.become === 'no') lines.push(`${indent}  become: false`);
+
+  const tags = (task.tags ?? '')
+    .split(/[\s,]+/)
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+  if (tags.length > 0) {
+    lines.push(`${indent}  tags:`);
+    for (const tag of tags) lines.push(`${indent}    - ${q(tag)}`);
+  }
+
+  const retries = (task.retries ?? '').trim();
+  if (retries) lines.push(`${indent}  retries: ${retries}`);
+
+  const delay = (task.delay ?? '').trim();
+  if (delay) lines.push(`${indent}  delay: ${delay}`);
+
+  const until = (task.until ?? '').trim();
+  if (until) lines.push(`${indent}  until: ${q(until)}`);
+
+  const changedWhen = (task.changedWhen ?? '').trim();
+  if (changedWhen) lines.push(`${indent}  changed_when: ${q(changedWhen)}`);
+
+  const failedWhen = (task.failedWhen ?? '').trim();
+  if (failedWhen) lines.push(`${indent}  failed_when: ${q(failedWhen)}`);
+
+  if (task.noLog) lines.push(`${indent}  no_log: true`);
+
   if (task.ignoreErrors) lines.push(`${indent}  ignore_errors: true`);
 
   return lines;
 }
 
-export function generatePlaybookYaml(playbook: Pick<Playbook, 'name' | 'target' | 'become' | 'tasks'>): string {
+export function generatePlaybookYaml(
+  playbook: Pick<Playbook, 'name' | 'target' | 'become' | 'tasks'>,
+  lookup: ModuleLookup,
+): string {
   const lines: string[] = [];
   lines.push('# Generated by Ansible 作業台');
   lines.push('---');
@@ -205,7 +310,7 @@ export function generatePlaybookYaml(playbook: Pick<Playbook, 'name' | 'target' 
   } else {
     lines.push('  tasks:');
     for (const task of playbook.tasks) {
-      lines.push(...generateTaskLines(task, '    '));
+      lines.push(...generateTaskLines(task, '    ', lookup));
     }
   }
 

@@ -12,6 +12,12 @@ import {
 } from './inventory.ts';
 import { ROOT } from './paths.ts';
 import {
+  getModuleDefs,
+  getModuleSummaries,
+  installCollection,
+  listCollections,
+} from './moduleRegistry.ts';
+import {
   createPlaybook,
   deletePlaybook,
   findPlaybooksUsingGroup,
@@ -136,6 +142,31 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (path.startsWith('/api/')) {
     if (method === 'GET' && path === '/api/status') {
       sendJson(res, 200, getAnsibleStatus());
+      return;
+    }
+
+    // ---- modules & collections
+    if (method === 'GET' && path === '/api/modules') {
+      sendJson(res, 200, { modules: await getModuleSummaries() });
+      return;
+    }
+    if (method === 'POST' && path === '/api/modules/batch') {
+      const body = await readJsonBody(req);
+      if (!body || typeof body !== 'object') throw new InputError('リクエストが不正です');
+      const rawNames = (body as Record<string, unknown>).names;
+      if (!Array.isArray(rawNames)) throw new InputError('names は配列で指定してください');
+      const names = rawNames.filter((item): item is string => typeof item === 'string');
+      if (names.length > 200) throw new InputError('一度に取得できるモジュールは 200 件までです');
+      sendJson(res, 200, { modules: await getModuleDefs(names) });
+      return;
+    }
+    if (method === 'GET' && path === '/api/collections') {
+      sendJson(res, 200, { collections: await listCollections() });
+      return;
+    }
+    if (method === 'POST' && path === '/api/collections/install') {
+      const result = await installCollection(await readJsonBody(req));
+      sendJson(res, 200, result);
       return;
     }
 
