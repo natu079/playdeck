@@ -30,7 +30,7 @@ function shutdown(code = 0) {
 process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
 
-console.log('\n  Ansible Workbench dev\n  API  http://127.0.0.1:8788\n  Web  http://127.0.0.1:5180\n');
+console.log('\n  Playdeck dev\n  API  http://127.0.0.1:8788\n  Web  http://127.0.0.1:5180\n');
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 launch(npm, ['run', 'dev:api']);
 launch(npm, ['run', 'dev:web']);

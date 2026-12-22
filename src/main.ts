@@ -288,7 +288,7 @@ async function ensureModuleDefs(names: string[]): Promise<void> {
 
 // ---------------------------------------------------------------- theme
 
-const THEME_KEY = 'ansible-workbench-theme';
+const THEME_KEY = 'playdeck-theme';
 type ThemeName = 'light' | 'dark';
 
 function currentTheme(): ThemeName {

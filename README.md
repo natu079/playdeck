@@ -1,6 +1,6 @@
-# Ansible Workbench
+# Playdeck
 
-> Inventory & Playbook Workbench for Ansible
+> Ansible Playbook Workbench
 
 Ansible の「管理画面」ではなく、**インベントリ管理と Playbook 作成支援**に絞った小さな Web アプリです。
 DB もユーザー管理もスケジューラもありません。ブラウザでホストを登録し、タスクを並べて
@@ -44,7 +44,7 @@ Playbook を作り（YAML の直接編集も可）、構文チェック・`--che
 必要なもの: Node.js 22.13 以上、Python 3（venv が作れること）
 
 ```bash
-cd ansible-workbench
+cd playdeck
 npm install
 
 # ansible-core をプロジェクト内の .venv に入れる
@@ -113,7 +113,7 @@ ANSIBLE_PLAYBOOK=/usr/bin/ansible-playbook npm start
 ## データとファイル
 
 ```
-ansible-workbench/
+playdeck/
 ├── index.html            画面
 ├── src/
 │   ├── main.ts           フロントエンド（フレームワークなし）

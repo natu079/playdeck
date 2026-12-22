@@ -287,8 +287,8 @@ const server = createServer((req, res) => {
 
 server.listen(PORT, HOST, () => {
   if (process.env.NODE_ENV === 'production') {
-    console.log(`\n  Ansible Workbench  http://${HOST}:${PORT}`);
+    console.log(`\n  Playdeck  http://${HOST}:${PORT}`);
   } else {
-    console.log(`\n  Ansible Workbench API  http://${HOST}:${PORT}`);
+    console.log(`\n  Playdeck API  http://${HOST}:${PORT}`);
   }
 });
