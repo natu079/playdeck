@@ -8,7 +8,10 @@ cd "$PROJECT_DIR"
 HOST="${HOST:-127.0.0.1}"
 PORT="${PORT:-8788}"
 MODE="system"
+MODE_SET=0
 UNINSTALL=0
+UPDATE=0
+NO_PULL=0
 DRY_RUN=0
 PRINT_UNIT=0
 
@@ -23,6 +26,8 @@ Options:
   --port PORT      待ち受けポート（既定: 8788）
   --host HOST      待ち受けアドレス（既定: 127.0.0.1）
   --uninstall      サービスを停止・削除する
+  --update         コード取得・依存更新・ビルド・サービス再起動を行う
+  --no-pull        --update 時に git pull をスキップする
   --dry-run        実行せずに予定している操作だけ表示する
   --print-unit     生成される unit ファイルだけを表示する
   -h, --help       このヘルプを表示する
@@ -38,6 +43,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --user)
       MODE="user"
+      MODE_SET=1
       shift
       ;;
     --port)
@@ -52,6 +58,14 @@ while [ $# -gt 0 ]; do
       ;;
     --uninstall)
       UNINSTALL=1
+      shift
+      ;;
+    --update)
+      UPDATE=1
+      shift
+      ;;
+    --no-pull)
+      NO_PULL=1
       shift
       ;;
     --dry-run)
@@ -80,6 +94,20 @@ if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then
   die "PORT must be between 1 and 65535: $PORT"
 fi
 [ -n "$HOST" ] || die "HOST must not be empty"
+
+if [ "$UPDATE" -eq 1 ] && [ "$UNINSTALL" -eq 1 ]; then
+  die "--update and --uninstall cannot be used together"
+fi
+
+if [ "$UPDATE" -eq 1 ] && [ "$MODE_SET" -eq 0 ]; then
+  if [ -f "/etc/systemd/system/$SERVICE_NAME.service" ]; then
+    MODE="system"
+  elif [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$SERVICE_NAME.service" ]; then
+    MODE="user"
+  else
+    die "Playdeck サービスが見つかりません。先に ./install.sh を実行してください。"
+  fi
+fi
 
 CURRENT_USER="$(id -un)"
 if [ "$MODE" = "user" ]; then
@@ -204,6 +232,66 @@ if [ "$UNINSTALL" -eq 1 ]; then
     "${SYSTEMCTL[@]}" daemon-reload 2>/dev/null || true
   fi
   echo "Playdeck サービスを削除しました。"
+  exit 0
+fi
+
+if [ "$UPDATE" -eq 1 ]; then
+  if [ ! -f "$UNIT_PATH" ]; then
+    die "サービスファイルが見つかりません: $UNIT_PATH"
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    if [ "$NO_PULL" -eq 0 ] && [ -d "$PROJECT_DIR/.git" ]; then
+      echo "[dry-run] git pull --ff-only"
+    else
+      echo "[dry-run] skip git pull"
+    fi
+    echo "[dry-run] npm install"
+    echo "[dry-run] bash scripts/setup-ansible.sh (if .venv is missing)"
+    echo "[dry-run] npm run build"
+    if [ "$MODE" = "system" ]; then
+      echo "[dry-run] sudo systemctl restart $SERVICE_NAME.service"
+    else
+      echo "[dry-run] systemctl --user restart $SERVICE_NAME.service"
+    fi
+    exit 0
+  fi
+
+  echo "[1/4] Updating source code..."
+  if [ "$NO_PULL" -eq 0 ]; then
+    if [ -d "$PROJECT_DIR/.git" ] && command -v git >/dev/null 2>&1; then
+      if ! as_service_user git -C "$PROJECT_DIR" pull --ff-only; then
+        die "git pull --ff-only に失敗しました。ローカルの変更を確認するか --no-pull を付けて実行してください。"
+      fi
+    else
+      echo "git リポジトリではないため、ソースの取得はスキップします。"
+    fi
+  else
+    echo "git pull をスキップします。"
+  fi
+
+  echo "[2/4] Updating dependencies..."
+  as_service_user npm install
+  if [ ! -x "$PROJECT_DIR/.venv/bin/ansible-playbook" ]; then
+    as_service_user bash "$PROJECT_DIR/scripts/setup-ansible.sh"
+  fi
+
+  echo "[3/4] Building Playdeck..."
+  as_service_user npm run build
+
+  echo "[4/4] Restarting service..."
+  if [ "$MODE" = "system" ]; then
+    run_root systemctl restart "$SERVICE_NAME.service"
+  else
+    systemctl --user restart "$SERVICE_NAME.service"
+  fi
+
+  sleep 1
+  "${SYSTEMCTL[@]}" --no-pager --full status "$SERVICE_NAME" || true
+  if [ -d "$PROJECT_DIR/.git" ] && command -v git >/dev/null 2>&1; then
+    echo
+    echo "現在のバージョン: $(git -C "$PROJECT_DIR" log -1 --oneline)"
+  fi
+  echo "更新が完了しました。"
   exit 0
 fi
 

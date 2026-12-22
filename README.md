@@ -110,6 +110,32 @@ sudo loginctl enable-linger $(id -un)
 ./install.sh --uninstall --user
 ```
 
+### インストール後の更新
+
+```bash
+./update.sh
+# または
+./install.sh --update
+```
+
+以下をまとめて実行します:
+
+1. `git pull --ff-only`（Git リポジトリの場合）
+2. `npm install`
+3. `npm run build`
+4. サービスの再起動（system / user は unit ファイルから自動判定）
+
+オプション:
+
+```bash
+./update.sh --dry-run   # 何をするか確認だけ
+./update.sh --no-pull   # git pull をスキップして手元のコードで再ビルド
+./update.sh --user      # ユーザーサービスを明示して更新
+```
+
+- `git pull --ff-only` がローカルの変更で失敗した場合は、変更を確認するか `--no-pull` を使ってください
+- unit ファイルの設定（ポート・ユーザーなど）を変えたい場合は、更新後に `./install.sh` を再実行してください
+
 開発時は 2 つのサーバーを同時に起動:
 
 ```bash
@@ -184,7 +210,8 @@ playdeck/
 │   ├── runner.ts         ansible-playbook 実行・SSE・履歴
 │   ├── paths.ts          パス定義
 │   └── errors.ts         入力エラー
-├── install.sh            systemd サービスとしてインストールするスクリプト
+├── install.sh            systemd サービスのインストール・更新・削除スクリプト
+├── update.sh             インストール後の更新用ラッパー
 ├── scripts/
 │   ├── dev.mjs           開発用の同時起動
 │   └── setup-ansible.sh  .venv に ansible-core をセットアップ
