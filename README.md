@@ -12,8 +12,7 @@ Playbook を作り（YAML の直接編集も可）、構文チェック・`--che
 - **インベントリの書き出し** — 内容は `data/inventory.json` に保存し、Ansible 用の `data/inventory.yml` を自動生成
 - **接続テスト** — ホストごとに `ansible.builtin.ping` を実行してログを表示
 - **Playbook ビルダー** — モジュールを選んでパラメータをフォーム入力し、タスクを並べ替え・複製・削除して Playbook を作成
-- **全モジュールを自動対応** — インストールされている全モジュール（組み込み＋コレクション）を `ansible-doc` から自動検出し、パラメータのフォームを自動生成
-- **コレクション管理** — モジュール追加ダイアログから `ansible-galaxy` でコレクションをインストール（プロジェクト内 `collections/`）。インストール済み一覧も表示
+- **組み込み71モジュールに対応** — `ansible.builtin.*` の全71モジュールを対象に、`ansible-doc` からパラメータのフォームを自動生成
 - **YAML の直接編集** — 生成された YAML をそのまま編集するモードも用意。いつでもビルダーに戻せる
 - **詳細設定** — タスクごとに `when` / `loop` / `register` / `become` / `delegate_to` / `run_once` / `tags` / `retries` / `delay` / `until` / `changed_when` / `failed_when` / `no_log` / `ignore_errors` を設定可能
 - **保存と実行** — `playbooks/<name>.yml` に保存し、構文チェック・チェック実行・実行・中止・履歴表示
@@ -37,37 +36,20 @@ Playbook を作り（YAML の直接編集も可）、構文チェック・`--che
 | スケジュール | `cron` |
 | システム | `hostname` / `reboot` |
 
-### 2. 自動生成フォーム（全モジュール）
+### 2. 自動生成フォーム（残り54モジュール）
 
-上記以外のモジュールは、`ansible-doc -j` の情報からフォームを自動生成します。
+上記以外の `ansible.builtin.*` 54モジュールは、`ansible-doc -j` の情報からフォームを自動生成します。
 
-- インストール済みの組み込みモジュール・コレクションモジュールすべてが検索対象
+- 組み込み71モジュールすべてが検索対象
 - 必須項目を先頭に、主要な項目（`name` / `path` / `state` など）を優先して並べ替え
 - `choices` は選択肢に、`bool` はチェックボックス、`int` / `float` は数値入力に変換
 - リストはカンマ・改行区切り（JSON 配列も可）、辞書やネストしたオプションは JSON / YAML 入力欄に変換
 - 任意項目の既定値は YAML に出力せず、Ansible 側の既定値に任せる
 
-### 3. コレクションを追加する
-
-「+ タスクを追加」ダイアログの **「コレクションを追加してモジュールを増やす」** を開き、
-`namespace.collection` 形式（例: `community.general`）で入力してインストールします。
-`collections/` にインストールされ、モジュール一覧が即座に更新されます。
-
-例:
-
-| コレクション | 追加される主な機能 |
-| --- | --- |
-| `community.general` | `ufw` / `mount` / `timezone` など汎用モジュール多数 |
-| `ansible.posix` | `authorized_key` / `firewalld` / `at` / `patch` など |
-| `community.docker` | Docker コンテナ・イメージ・Compose 操作 |
-| `kubernetes.core` | Kubernetes リソース操作 |
-| `ansible.windows` | Windows（WinRM）向けモジュール |
-| `amazon.aws` / `azure.azcollection` / `google.cloud` | クラウド操作 |
-
-### 4. YAML 直接編集
+### 3. YAML 直接編集
 
 ロール・ハンドラー・`import_tasks`・複数 Play・複雑な制御構文など、ビルダーで表現しきれない Playbook は
-「YAMLを直接編集」モードでそのまま書けます。コレクションを追加すれば、あらゆるモジュールを YAML から実行できます。
+「YAMLを直接編集」モードでそのまま書けます。追加コレクションを使いたい場合も、手動でインストールすれば YAML から実行できます。
 
 ## セットアップ
 
@@ -121,8 +103,7 @@ ANSIBLE_PLAYBOOK=/usr/bin/ansible-playbook npm start
 - 「+ 新規Playbook」で作成すると、そのまま編集画面が開く
 - 編集画面は **左にタスク一覧、右に選択中タスクの詳細** のレイアウト
   - 左のタスク一覧をクリックすると、右の詳細が切り替わる
-  - 「+ タスクを追加」からモジュールを検索して追加すると、そのタスクが選択されて詳細が開く
-    - ダイアログ内の「コレクションを追加」からコレクションをインストールできる
+  - 「+ タスクを追加」から組み込み71モジュールを検索して追加すると、そのタスクが選択されて詳細が開く
     - モジュールをクリックすると、その場でフォーム定義を読み込んでタスクを追加
   - 並べ替え（↑ ↓）・複製・削除は右の詳細ヘッダーから行う
   - 左の「← Playbook一覧」で一覧に戻る（未保存の変更があれば確認あり）
@@ -157,15 +138,14 @@ ansible-workbench/
 │   ├── index.ts          HTTP サーバー・API・静的配信
 │   ├── inventory.ts      ホスト・グループ管理、inventory.yml 生成
 │   ├── playbooks.ts      Playbook の保存・検証・ファイル書き出し
-│   ├── moduleRegistry.ts ansible-doc による全モジュール動的定義・コレクション管理
-│   ├── ansibleEnv.ts     Ansible 実行環境・コレクションパスの解決
+│   ├── moduleRegistry.ts ansible-doc による組み込み71モジュールの動的定義
+│   ├── ansibleEnv.ts     Ansible 実行環境の解決
 │   ├── runner.ts         ansible-playbook 実行・SSE・履歴
 │   ├── paths.ts          パス定義
 │   └── errors.ts         入力エラー
 ├── scripts/
 │   ├── dev.mjs           開発用の同時起動
 │   └── setup-ansible.sh  .venv に ansible-core をセットアップ
-├── collections/          インストールしたコレクション（gitignore）
 ├── data/                 実行時に生成（inventory.json / inventory.yml / playbooks.json / history.json）
 ├── playbooks/            保存した Playbook YAML（実行時に生成・gitignore）
 └── .runs/                実行ごとの生成物・一時ファイル（gitignore）
@@ -198,8 +178,6 @@ all:
 | GET | `/api/status` | Ansible の検出状況 |
 | GET | `/api/modules` | 利用可能なモジュール一覧（軽量な概要） |
 | POST | `/api/modules/batch` | 指定モジュールのフォーム定義を一括取得 |
-| GET | `/api/collections` | インストール済みコレクション一覧 |
-| POST | `/api/collections/install` | コレクションを `collections/` にインストール |
 | GET | `/api/inventory` | インベントリ（グループ・ホスト） |
 | POST | `/api/groups` | グループ追加 |
 | DELETE | `/api/groups/:name` | グループ削除 |
@@ -220,7 +198,8 @@ all:
 ## 注意・制限
 
 - ローカル利用向けです。`HOST=0.0.0.0` などで外部公開しないでください
-- ビルダーのフォームはインストール済みモジュールから自動生成されます。コレクションを追加すれば対応モジュールが増えます（追加にはインターネット接続が必要）
+- ビルダーのフォームは `ansible.builtin.*` の組み込み71モジュールに対応しています（17個は厳選フォーム、54個は自動生成フォーム）
+- コレクションのモジュールはビルダーの対象外です。使いたい場合は手動でコレクションをインストールし、YAML 直接編集で記述してください
 - 自由形式の引数や複雑なネスト構造など、フォームで表現しきれないオプションは JSON / YAML 入力欄または YAML 直接編集を使ってください
 - ロール・ハンドラー・複数 Play・`import_tasks` などの Playbook 構造はビルダーではなく YAML 直接編集で対応します
 - ホストは 1 グループに 1 台の所属です（複数グループ所属やグループ変数は未対応）

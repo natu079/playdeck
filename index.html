@@ -309,31 +309,11 @@
         <input
           type="text"
           id="module-search"
-          placeholder="モジュールを検索（例: apt, copy, systemd, ufw, docker）"
+          placeholder="モジュールを検索（例: apt, copy, systemd, uri）"
           spellcheck="false"
           autocomplete="off"
         />
       </div>
-      <details id="collection-panel" class="collection-panel">
-        <summary>コレクションを追加してモジュールを増やす</summary>
-        <div class="collection-body">
-          <div id="collection-list" class="collection-list"></div>
-          <form id="collection-form" class="collection-form" autocomplete="off">
-            <input
-              type="text"
-              id="collection-name"
-              placeholder="例: community.general"
-              spellcheck="false"
-            />
-            <button type="submit" id="collection-install-btn" class="btn secondary small">インストール</button>
-          </form>
-          <pre id="collection-output" class="collection-output" hidden></pre>
-          <p class="hint">
-            インストール先はプロジェクト内の <code>collections/</code> です。例: community.general /
-            community.docker / kubernetes.core / ansible.windows
-          </p>
-        </div>
-      </details>
       <div id="module-list" class="module-list"></div>
     </dialog>
 

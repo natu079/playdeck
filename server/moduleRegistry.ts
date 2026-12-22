@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
 import {
   CURATED_MODULES,
   CURATED_MODULE_MAP,
@@ -7,8 +6,7 @@ import {
   type ModuleField,
   type ModuleSummary,
 } from '../shared/modules.ts';
-import { ansibleEnv, COLLECTIONS_DIR, resolveAnsibleTool } from './ansibleEnv.ts';
-import { InputError } from './errors.ts';
+import { ansibleEnv, resolveAnsibleTool } from './ansibleEnv.ts';
 
 const MAX_BUFFER = 64 * 1024 * 1024;
 
@@ -269,7 +267,7 @@ async function loadSummaries(): Promise<ModuleSummary[]> {
     const parsed: unknown = JSON.parse(stdout || '{}');
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const entries = Object.entries(parsed as Record<string, unknown>)
-        .filter(([name]) => !curatedNames.has(name))
+        .filter(([name]) => name.startsWith('ansible.builtin.') && !curatedNames.has(name))
         .sort(([a], [b]) => a.localeCompare(b));
       for (const [name, rawDesc] of entries) {
         const description = typeof rawDesc === 'string' ? cleanText(rawDesc, 160) : '';
@@ -313,6 +311,7 @@ export async function getModuleDefs(names: string[]): Promise<Record<string, Mod
   const unique = [...new Set(names.map((name) => name.trim()).filter(Boolean))];
 
   for (const name of unique) {
+    if (!name.startsWith('ansible.builtin.')) continue;
     const curated = CURATED_MODULE_MAP.get(name);
     if (curated) {
       result[name] = curated;
@@ -355,83 +354,4 @@ export async function getModuleDefs(names: string[]): Promise<Record<string, Mod
   }
 
   return result;
-}
-
-export interface CollectionInfo {
-  name: string;
-  version: string;
-}
-
-export async function listCollections(): Promise<CollectionInfo[]> {
-  try {
-    await mkdir(COLLECTIONS_DIR, { recursive: true });
-    const binary = resolveAnsibleTool('ansible-galaxy', 'ANSIBLE_GALAXY');
-    const { stdout } = await runTool(binary, ['collection', 'list', '--format', 'json'], 30000);
-    const parsed: unknown = JSON.parse(stdout || '{}');
-    const found = new Map<string, string>();
-    if (parsed && typeof parsed === 'object') {
-      for (const value of Object.values(parsed as Record<string, unknown>)) {
-        if (!value || typeof value !== 'object') continue;
-        for (const [name, info] of Object.entries(value as Record<string, unknown>)) {
-          const version =
-            info && typeof info === 'object' && typeof (info as Record<string, unknown>).version === 'string'
-              ? ((info as Record<string, unknown>).version as string)
-              : '';
-          found.set(name, version);
-        }
-      }
-    }
-    return [...found.entries()]
-      .map(([name, version]) => ({ name, version }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  } catch (error) {
-    console.warn('[collections] コレクション一覧の取得に失敗しました:', errorMessage(error));
-    return [];
-  }
-}
-
-export function invalidateModuleRegistry(): void {
-  summaryCache = null;
-  summaryPromise = null;
-  defCache.clear();
-}
-
-export async function installCollection(input: unknown): Promise<{ output: string; collections: CollectionInfo[] }> {
-  const raw = input && typeof input === 'object' ? (input as Record<string, unknown>).name : '';
-  const name = typeof raw === 'string' ? raw.trim() : '';
-  if (!name) throw new InputError('コレクション名を入力してください（例: community.general）');
-  if (
-    name.startsWith('-') ||
-    !/^[A-Za-z0-9_][A-Za-z0-9_.-]*(:[A-Za-z0-9_.*<>=!~+-]+)?$/.test(name)
-  ) {
-    throw new InputError('コレクション名の形式が正しくありません（例: community.general）');
-  }
-  if (!name.split(':')[0].includes('.')) {
-    throw new InputError('「namespace.collection」の形式で入力してください（例: community.general）');
-  }
-
-  await mkdir(COLLECTIONS_DIR, { recursive: true });
-  const binary = resolveAnsibleTool('ansible-galaxy', 'ANSIBLE_GALAXY');
-  try {
-    const { stdout, stderr } = await runTool(
-      binary,
-      ['collection', 'install', name, '-p', COLLECTIONS_DIR],
-      180000,
-    );
-    invalidateModuleRegistry();
-    const output = `${stdout}${stderr ? `\n${stderr}` : ''}`.trim();
-    return { output, collections: await listCollections() };
-  } catch (error) {
-    const enriched = error as { stdout?: string; stderr?: string; message?: string };
-    const output = `${enriched.stdout ?? ''}${enriched.stderr ? `\n${enriched.stderr}` : ''}`.trim();
-    const tail = output
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .slice(-6)
-      .join('\n');
-    throw new InputError(
-      `インストールに失敗しました${tail ? `:\n${tail}` : `: ${enriched.message ?? '不明なエラー'}`}`,
-    );
-  }
 }

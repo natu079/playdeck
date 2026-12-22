@@ -11,12 +11,7 @@ import {
   updateHost,
 } from './inventory.ts';
 import { ROOT } from './paths.ts';
-import {
-  getModuleDefs,
-  getModuleSummaries,
-  installCollection,
-  listCollections,
-} from './moduleRegistry.ts';
+import { getModuleDefs, getModuleSummaries } from './moduleRegistry.ts';
 import {
   createPlaybook,
   deletePlaybook,
@@ -145,7 +140,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return;
     }
 
-    // ---- modules & collections
+    // ---- modules
     if (method === 'GET' && path === '/api/modules') {
       sendJson(res, 200, { modules: await getModuleSummaries() });
       return;
@@ -158,15 +153,6 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const names = rawNames.filter((item): item is string => typeof item === 'string');
       if (names.length > 200) throw new InputError('一度に取得できるモジュールは 200 件までです');
       sendJson(res, 200, { modules: await getModuleDefs(names) });
-      return;
-    }
-    if (method === 'GET' && path === '/api/collections') {
-      sendJson(res, 200, { collections: await listCollections() });
-      return;
-    }
-    if (method === 'POST' && path === '/api/collections/install') {
-      const result = await installCollection(await readJsonBody(req));
-      sendJson(res, 200, result);
       return;
     }
 

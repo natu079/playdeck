@@ -199,11 +199,6 @@ const els = {
   moduleCloseBtn: byId<HTMLButtonElement>('module-close-btn'),
   moduleSearch: byId<HTMLInputElement>('module-search'),
   moduleList: byId('module-list'),
-  collectionForm: byId<HTMLFormElement>('collection-form'),
-  collectionName: byId<HTMLInputElement>('collection-name'),
-  collectionInstallBtn: byId<HTMLButtonElement>('collection-install-btn'),
-  collectionList: byId('collection-list'),
-  collectionOutput: byId('collection-output'),
 
   toast: byId('toast'),
 };
@@ -236,7 +231,6 @@ let toastTimer: number | undefined;
 
 let moduleCatalog: ModuleSummary[] = [];
 const moduleDefs = new Map<string, ModuleDef>();
-let installedCollections: Array<{ name: string; version: string }> = [];
 
 // ---------------------------------------------------------------- modules
 
@@ -292,16 +286,6 @@ async function ensureModuleDefs(names: string[]): Promise<void> {
         moduleDefs.set(name, def);
       }
     }
-  } catch (error) {
-    console.error(error);
-  }
-}
-
-async function refreshModuleCatalog(): Promise<void> {
-  try {
-    const data = await api<{ modules: ModuleSummary[] }>('/api/modules');
-    moduleCatalog = data.modules;
-    if (els.moduleDialog.open) renderModuleList();
   } catch (error) {
     console.error(error);
   }
@@ -1408,7 +1392,7 @@ function renderModuleList(): void {
 
   if (filtered.length === 0) {
     els.moduleList.innerHTML =
-      '<div class="empty-state">該当するモジュールがありません。検索語を変えるか、コレクションを追加してください。</div>';
+      '<div class="empty-state">該当するモジュールがありません。検索語を変えてください。</div>';
     return;
   }
 
@@ -1432,35 +1416,10 @@ function renderModuleList(): void {
   els.moduleList.innerHTML = html + more;
 }
 
-function renderCollections(): void {
-  if (installedCollections.length === 0) {
-    els.collectionList.innerHTML =
-      '<span class="collection-empty">追加コレクションなし（ansible-core の組み込みモジュールのみ）</span>';
-    return;
-  }
-  els.collectionList.innerHTML = installedCollections
-    .map(
-      (collection) =>
-        `<span class="collection-chip">${escapeHtml(collection.name)}<span>${escapeHtml(collection.version)}</span></span>`,
-    )
-    .join('');
-}
-
-async function loadCollections(): Promise<void> {
-  try {
-    const data = await api<{ collections: Array<{ name: string; version: string }> }>('/api/collections');
-    installedCollections = data.collections;
-    renderCollections();
-  } catch (error) {
-    console.error(error);
-  }
-}
-
 function openModuleDialog(): void {
   if (!activePlaybook || activePlaybook.mode !== 'builder') return;
   els.moduleSearch.value = '';
   renderModuleList();
-  void loadCollections();
   els.moduleDialog.showModal();
   els.moduleSearch.focus();
 }
@@ -1830,38 +1789,6 @@ function bindEvents(): void {
         afterPlaybookChange(true);
       } catch (error) {
         showToast(errorMessage(error), 'error');
-      }
-    })();
-  });
-
-  els.collectionForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const name = els.collectionName.value.trim();
-    if (!name) return;
-    void (async () => {
-      els.collectionInstallBtn.disabled = true;
-      els.collectionInstallBtn.textContent = 'インストール中…';
-      els.collectionOutput.hidden = true;
-      try {
-        const result = await api<{
-          output: string;
-          collections: Array<{ name: string; version: string }>;
-        }>('/api/collections/install', jsonRequest('POST', { name }));
-        installedCollections = result.collections;
-        renderCollections();
-        els.collectionName.value = '';
-        els.collectionOutput.textContent = result.output || 'インストールしました';
-        els.collectionOutput.hidden = false;
-        await refreshModuleCatalog();
-        showToast(`コレクション「${name}」をインストールしました`);
-      } catch (error) {
-        const message = errorMessage(error);
-        els.collectionOutput.textContent = message;
-        els.collectionOutput.hidden = false;
-        showToast('コレクションのインストールに失敗しました', 'error');
-      } finally {
-        els.collectionInstallBtn.disabled = false;
-        els.collectionInstallBtn.textContent = 'インストール';
       }
     })();
   });
