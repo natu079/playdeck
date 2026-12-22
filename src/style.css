@@ -161,17 +161,17 @@ textarea:focus-visible {
 .brand-mark {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
   border-radius: 8px;
   background: var(--primary-bg);
   color: var(--primary-ink);
 }
 
 .brand-mark svg {
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
 }
 
 .brand h1 {

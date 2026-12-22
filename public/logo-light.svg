@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="160" viewBox="0 0 520 160" role="img" aria-label="Playdeck">
+  <rect x="24" y="22" width="116" height="116" rx="28" fill="#111317"/>
+  <g transform="translate(24 22) scale(4.8333)" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="4" y="3" width="11.5" height="15.5" rx="2.3"/>
+    <path d="M19.5 6.8v10.1a2.4 2.4 0 0 1-2.4 2.4H9.5"/>
+    <path d="M8.6 7.6 13.5 10.75 8.6 13.9z" fill="#ffffff" stroke="none"/>
+  </g>
+  <text x="164" y="105" fill="#111317" font-family="'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="74" font-weight="700" letter-spacing="-1.5">Playdeck</text>
+</svg>

@@ -1,5 +1,10 @@
 # Playdeck
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/logo-dark.svg">
+  <img alt="Playdeck logo" src="public/logo-light.svg" width="420">
+</picture>
+
 > Ansible Playbook Workbench
 
 Ansible の「管理画面」ではなく、**インベントリ管理と Playbook 作成支援**に絞った小さな Web アプリです。
