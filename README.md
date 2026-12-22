@@ -35,7 +35,7 @@ Playbook を作り（YAML の直接編集も可）、構文チェック・`--che
 - リストはカンマ・改行区切り（JSON 配列も可）、辞書やネストしたオプションは JSON / YAML 入力欄に変換
 - 任意項目の既定値は YAML に出力せず、Ansible 側の既定値に任せる
 - `command` / `shell` / `script` の `free_form` は `cmd` に統合、`raw` / `meta` は free-form 引数として出力
-- フォームは起動後に `ansible-doc` から都度取得し、サーバー側でキャッシュ
+- フォーム定義は必要に応じて `ansible-doc` から取得し、サーバー側でキャッシュ
 
 ### 2. YAML 直接編集
 
@@ -66,7 +66,7 @@ npm start
 systemd unit の登録・起動までまとめて行います。
 
 ```bash
-cd /home/natu079/natunoa/workspace/playdeck
+cd playdeck
 ./install.sh
 ```
 
@@ -155,7 +155,6 @@ sudo loginctl enable-linger $(id -un)
 - ローカルに未コミットの変更がある場合は更新を拒否します
 - タスク実行中は更新できません
 - systemd サービスとして動かしている場合のみ自動で再起動されます。`npm start` で手動起動している場合は、更新後に手動で再起動してください
-- 以前に `./install.sh` で unit を設置した場合は、`Restart=always` と環境変数 `PLAYDECK_SYSTEMD=1` を反映するため `./install.sh` を再実行しておくと確実です
 
 開発時は 2 つのサーバーを同時に起動:
 
@@ -229,6 +228,7 @@ playdeck/
 │   ├── moduleRegistry.ts ansible-doc による組み込み71モジュールの動的定義
 │   ├── ansibleEnv.ts     Ansible 実行環境の解決
 │   ├── runner.ts         ansible-playbook 実行・SSE・履歴
+│   ├── updater.ts        アップデート確認・適用・SSE
 │   ├── paths.ts          パス定義
 │   └── errors.ts         入力エラー
 ├── install.sh            systemd サービスのインストール・更新・削除スクリプト
@@ -284,6 +284,10 @@ all:
 | POST | `/api/runs/:id/cancel` | 実行中止 |
 | GET | `/api/history` | 実行履歴一覧 |
 | GET | `/api/history/:id` | 実行履歴詳細（ログ含む） |
+| GET | `/api/update/check` | アップデート確認（git fetch して比較） |
+| GET | `/api/update/status` | アップデートジョブの状態 |
+| POST | `/api/update` | アップデート開始 |
+| GET | `/api/update/stream` | アップデートログ（SSE） |
 
 ## 注意・制限
 
