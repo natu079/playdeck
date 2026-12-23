@@ -186,7 +186,7 @@ function appendHistory(entry: RunRecord): void {
       await rename(temp, HISTORY_FILE);
     })
     .catch((error) => {
-      console.error('[history] 履歴の保存に失敗しました:', error);
+      console.error('[history] Failed to save history:', error);
     });
 }
 
@@ -299,7 +299,7 @@ function launchRun(run: ActiveRun, binary: string, args: string[], cwd: string):
   try {
     child = spawn(binary, args, { cwd, env });
   } catch (error) {
-    const message = `${binary} の起動に失敗しました: ${error instanceof Error ? error.message : String(error)}`;
+    const message = `Failed to start ${binary}: ${error instanceof Error ? error.message : String(error)}`;
     run.error = message;
     addOutput(run, 'stderr', `${message}\n`);
     finalize(run, 'error', null);
@@ -319,7 +319,7 @@ function launchRun(run: ActiveRun, binary: string, args: string[], cwd: string):
 
   child.on('error', (error) => {
     if (run.finished) return;
-    const message = `${binary} の起動に失敗しました: ${error.message}`;
+    const message = `Failed to start ${binary}: ${error.message}`;
     run.error = message;
     addOutput(run, 'stderr', `${message}\n`);
     finalize(run, 'error', null);
@@ -350,7 +350,7 @@ function ensureAnsibleAvailable(): AnsibleInfo {
   const ansible = getAnsibleStatus().ansible;
   if (!ansible.available) {
     throw new InputError(
-      'ansible-playbook が見つかりません。README のセットアップ手順（bash scripts/setup-ansible.sh）を実行してください。',
+      'ansible-playbook was not found. Run the setup step in the README (bash scripts/setup-ansible.sh).',
     );
   }
   return { binary: ansible.binary, version: ansible.version };
@@ -359,7 +359,7 @@ function ensureAnsibleAvailable(): AnsibleInfo {
 function ensureLintAvailable(): string {
   const lint = getAnsibleStatus().lint;
   if (!lint?.available) {
-    throw new InputError('ansible-lint が見つかりません。.venv/bin/pip install ansible-lint でインストールしてください');
+    throw new InputError('ansible-lint not found. Install it with .venv/bin/pip install ansible-lint');
   }
   return lint.binary;
 }
@@ -413,7 +413,7 @@ async function writeVarsFile(
 async function createPingRun(input: unknown): Promise<{ id: string }> {
   const body = input as Record<string, unknown>;
   const hostName = typeof body.hostName === 'string' ? body.hostName.trim() : '';
-  if (!hostName) throw new InputError('ホスト名が指定されていません');
+  if (!hostName) throw new InputError('Host name is not specified');
   const checkBecome = body.checkBecome === true;
   const becomePassword = typeof body.becomePassword === 'string' ? body.becomePassword : '';
   const sshPassphrase = typeof body.sshPassphrase === 'string' ? body.sshPassphrase : '';
@@ -421,7 +421,7 @@ async function createPingRun(input: unknown): Promise<{ id: string }> {
 
   const inventory = await getInventory();
   const host = findHost(inventory, hostName);
-  if (!host) throw new InputError('指定されたホストが見つかりません');
+  if (!host) throw new InputError('Specified host not found');
 
   const ansible = ensureAnsibleAvailable();
   await writeInventoryYaml(inventory);
@@ -433,18 +433,18 @@ async function createPingRun(input: unknown): Promise<{ id: string }> {
   const tasks = [
     '    - name: ping',
     '      ansible.builtin.ping: {}',
-    '    - name: Python 確認',
+    '    - name: Check Python',
     '      ansible.builtin.shell:',
     '        cmd: "python3 --version 2>&1 || python --version 2>&1 || true"',
     '      register: python_check',
     '      changed_when: false',
-    '    - name: Python バージョン表示',
+    '    - name: Show Python version',
     '      ansible.builtin.debug:',
-    '        msg: "Python: {{ python_check.stdout | default(\'見つかりません\') }}"',
+    '        msg: "Python: {{ python_check.stdout | default(\'Not found\') }}"',
   ];
   if (checkBecome) {
     tasks.push(
-      '    - name: sudo 確認 (become)',
+      '    - name: Check sudo (become)',
       '      ansible.builtin.command:',
       '        cmd: "true"',
       '      become: true',
@@ -453,7 +453,7 @@ async function createPingRun(input: unknown): Promise<{ id: string }> {
   }
   const yaml = [
     '---',
-    `- name: ${JSON.stringify(`接続確認: ${host.name}`)}`,
+    `- name: ${JSON.stringify(`Connection Test: ${host.name}`)}`,
     '  hosts: all',
     '  gather_facts: false',
     '  tasks:',
@@ -490,23 +490,23 @@ async function createPingRun(input: unknown): Promise<{ id: string }> {
 
 function validateLimit(value: unknown, inventory: Inventory): string | undefined {
   if (value === undefined || value === null || value === '') return undefined;
-  if (typeof value !== 'string') throw new InputError('対象の絞り込みが不正です');
+  if (typeof value !== 'string') throw new InputError('Invalid target limit');
   const limit = value.trim();
   if (limit === '') return undefined;
   const exists =
     limit === 'all' ||
     inventory.groups.some((group) => group.name === limit) ||
     inventory.hosts.some((host) => host.name === limit);
-  if (!exists) throw new InputError('対象の絞り込み（グループまたはホスト）が存在しません');
+  if (!exists) throw new InputError('Target limit (group or host) does not exist');
   return limit;
 }
 
 function validateTags(value: unknown, label: string): string | undefined {
   if (value === undefined || value === null) return undefined;
-  if (typeof value !== 'string') throw new InputError(`${label}が不正です`);
+  if (typeof value !== 'string') throw new InputError(`Invalid ${label}`);
   const trimmed = value.trim();
   if (trimmed === '') return undefined;
-  if (!TAG_RE.test(trimmed)) throw new InputError(`${label}は半角英数字と _ . : , - で入力してください`);
+  if (!TAG_RE.test(trimmed)) throw new InputError(`${label} may only contain letters, numbers, _ . : , -`);
   return trimmed;
 }
 
@@ -514,10 +514,10 @@ async function createPlaybookRun(input: unknown): Promise<{ id: string }> {
   const body = input as Record<string, unknown>;
   const kind = body.kind;
   if (kind !== 'syntax' && kind !== 'lint' && kind !== 'check' && kind !== 'apply') {
-    throw new InputError('実行種別が不正です');
+    throw new InputError('Invalid run kind');
   }
   const playbookId = typeof body.playbookId === 'string' ? body.playbookId : '';
-  if (!playbookId) throw new InputError('Playbook が指定されていません');
+  if (!playbookId) throw new InputError('Playbook is not specified');
 
   const playbook = await getPlaybook(playbookId);
   const inventory = await getInventory();
@@ -525,14 +525,14 @@ async function createPlaybookRun(input: unknown): Promise<{ id: string }> {
   const lintBinary = kind === 'lint' ? ensureLintAvailable() : null;
 
   const limit = validateLimit(body.limit, inventory);
-  const tags = validateTags(body.tags, '実行タグ');
-  const skipTags = validateTags(body.skipTags, '除外タグ');
+  const tags = validateTags(body.tags, 'Run tags');
+  const skipTags = validateTags(body.skipTags, 'Skip tags');
   const becomePassword = typeof body.becomePassword === 'string' ? body.becomePassword : '';
   const vaultPassword = typeof body.vaultPassword === 'string' ? body.vaultPassword : '';
   const sshPassphrase = typeof body.sshPassphrase === 'string' ? body.sshPassphrase : '';
   const sshPassword = typeof body.sshPassword === 'string' ? body.sshPassword : '';
   const extraVarsRaw = typeof body.extraVars === 'string' ? body.extraVars : '';
-  if (extraVarsRaw.length > 64 * 1024) throw new InputError('追加変数が大きすぎます（64KBまで）');
+  if (extraVarsRaw.length > 64 * 1024) throw new InputError('Extra vars are too large (max 64KB)');
 
   await writePlaybookFile(playbook);
   await writeInventoryYaml(inventory);
@@ -605,13 +605,13 @@ async function createPlaybookRun(input: unknown): Promise<{ id: string }> {
 }
 
 export async function createRun(input: unknown): Promise<{ id: string }> {
-  if (!input || typeof input !== 'object') throw new InputError('リクエストが不正です');
+  if (!input || typeof input !== 'object') throw new InputError('Invalid request');
   const kind = (input as Record<string, unknown>).kind;
   if (kind === 'ping') return createPingRun(input);
   if (kind === 'syntax' || kind === 'lint' || kind === 'check' || kind === 'apply') {
     return createPlaybookRun(input);
   }
-  throw new InputError('実行種別が不正です');
+  throw new InputError('Invalid run kind');
 }
 
 export function streamRun(id: string, req: IncomingMessage, res: ServerResponse): boolean {

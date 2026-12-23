@@ -1,5 +1,5 @@
 import './style.css';
-import { moduleCaution, type ModuleDef, type ModuleField, type ModuleSummary } from '../shared/modules.ts';
+import { fieldDefault, moduleCaution, type ModuleDef, type ModuleField, type ModuleSummary } from '../shared/modules.ts';
 import {
   createTask,
   generatePlaybookYaml,
@@ -37,7 +37,7 @@ import type {
 
 function byId<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
-  if (!node) throw new Error(`要素が見つかりません: #${id}`);
+  if (!node) throw new Error(`Element not found: #${id}`);
   return node as T;
 }
 
@@ -89,29 +89,29 @@ function iconSvg(name: string): string {
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  success: '成功',
-  failed: '失敗',
-  cancelled: '中止',
-  error: 'エラー',
+  success: 'Success',
+  failed: 'Failed',
+  cancelled: 'Stopped',
+  error: 'Error',
 };
 
 const KIND_LABELS: Record<RunKind, string> = {
-  syntax: '構文',
+  syntax: 'Syntax',
   lint: 'Lint',
-  check: 'チェック',
-  apply: '実行',
-  ping: '接続テスト',
+  check: 'Check',
+  apply: 'Run',
+  ping: 'Connection Test',
 };
 
 const RUN_TITLES: Record<'syntax' | 'lint' | 'check' | 'apply', string> = {
-  syntax: '構文チェック',
+  syntax: 'Syntax Check',
   lint: 'Lint',
-  check: 'チェック実行',
-  apply: '実行',
+  check: 'Check Run',
+  apply: 'Run',
 };
 
-const EMPTY_PING = 'ホストの「接続テスト」を押すと、ここに結果が表示されます。';
-const EMPTY_CONSOLE = '構文チェックや実行の結果がここに表示されます。';
+const EMPTY_PING = 'Click "Connection Test" on a host to see the result here.';
+const EMPTY_CONSOLE = 'Syntax check and run results will appear here.';
 
 // ---------------------------------------------------------------- elements
 
@@ -238,7 +238,6 @@ const els = {
   updateApplyBtn: byId<HTMLButtonElement>('update-apply-btn'),
   updateCurrent: byId('update-current'),
   updateStatus: byId('update-status'),
-  updateCommits: byId('update-commits'),
   updateMessage: byId('update-message'),
   updateProgressWrap: byId('update-progress-wrap'),
   updateStep: byId('update-step'),
@@ -316,6 +315,7 @@ let activePlaybook: Playbook | null = null;
 let savedSnapshot = '';
 let pbScreen: 'list' | 'editor' = 'list';
 let selectedTaskId: string | null = null;
+const revealedTaskSettings = new Set<string>();
 let selectedGroup = '__all__';
 let editingHostName: string | null = null;
 
@@ -376,8 +376,8 @@ function synthesizeModuleDef(task: PlaybookTask): ModuleDef {
   return {
     name: task.module,
     label: short,
-    description: 'モジュール定義を取得できませんでした（未インストールのコレクションの可能性があります）',
-    category: '未取得',
+    description: 'Could not load the module definition (the collection may not be installed).',
+    category: 'Unavailable',
     icon: 'terminal',
     fields,
   };
@@ -425,7 +425,7 @@ function currentTheme(): ThemeName {
 
 function applyTheme(theme: ThemeName): void {
   document.documentElement.setAttribute('data-theme', theme);
-  const label = theme === 'dark' ? 'ライトモードに切り替える' : 'ダークモードに切り替える';
+  const label = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
   els.themeToggle.setAttribute('aria-label', label);
   els.themeToggle.title = label;
 }
@@ -475,7 +475,7 @@ async function api<T>(url: string, options?: RequestInit): Promise<T> {
     // レスポンスが JSON でない
   }
   if (!response.ok) {
-    let message = `リクエストに失敗しました (${response.status})`;
+    let message = `Request failed (${response.status})`;
     if (data && typeof data === 'object' && typeof (data as { error?: unknown }).error === 'string') {
       message = (data as { error: string }).error;
     }
@@ -499,22 +499,22 @@ function setBadge(element: HTMLElement, kind: string, label: string): void {
 }
 
 function badgeLabel(status: RunStatus, durationMs: number): string {
-  return `${STATUS_LABELS[status] ?? status}・${formatDuration(durationMs)}`;
+  return `${STATUS_LABELS[status] ?? status} · ${formatDuration(durationMs)}`;
 }
 
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${Math.max(1, Math.round(ms))}ms`;
   const seconds = ms / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)}秒`;
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
   const minutes = Math.floor(seconds / 60);
   const rest = Math.round(seconds % 60);
-  return `${minutes}分${rest}秒`;
+  return `${minutes}m ${rest}s`;
 }
 
 function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat('ja-JP', {
+  return new Intl.DateTimeFormat('en-US', {
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',
@@ -683,21 +683,21 @@ function renderStatus(status: StatusResponse): void {
   const ansible = status.ansible;
   lintAvailable = status.lint?.available === true;
   els.lintBtn.title = lintAvailable
-    ? 'ansible-lint でチェック'
-    : 'ansible-lint が見つかりません（.venv/bin/pip install ansible-lint）';
+    ? 'Check with ansible-lint'
+    : 'ansible-lint not found (.venv/bin/pip install ansible-lint)';
   updateRunButtons();
   if (ansible.available) {
     els.ansibleStatus.className = 'status-pill ok';
-    els.ansibleStatus.textContent = ansible.version ? `Ansible core ${ansible.version}` : 'Ansible 準備OK';
+    els.ansibleStatus.textContent = ansible.version ? `Ansible core ${ansible.version}` : 'Ansible ready';
     els.ansibleStatus.title = ansible.binary;
     els.setupWarning.hidden = true;
   } else {
     els.ansibleStatus.className = 'status-pill ng';
-    els.ansibleStatus.textContent = 'Ansible 未検出';
+    els.ansibleStatus.textContent = 'Ansible not found';
     els.ansibleStatus.title = ansible.binary;
     els.setupWarning.hidden = false;
     els.setupWarning.innerHTML =
-      'ansible-playbook が見つかりません。プロジェクトのフォルダで <code>bash scripts/setup-ansible.sh</code> を実行してから、サーバーを再起動してください。';
+      'ansible-playbook was not found. Run <code>bash scripts/setup-ansible.sh</code> in the project folder, then restart the server.';
   }
 }
 
@@ -719,11 +719,11 @@ function renderInventory(): void {
 }
 
 function renderGroups(): void {
-  els.groupTotal.textContent = `${inventory.groups.length} グループ`;
+  els.groupTotal.textContent = `${inventory.groups.length} groups`;
   const rows: string[] = [];
   rows.push(`<div class="group-row${selectedGroup === '__all__' ? ' active' : ''}">
     <button type="button" class="group-select" data-select-group="__all__">
-      <span class="group-name">すべてのホスト</span>
+      <span class="group-name">All hosts</span>
       <span class="group-count">${inventory.hosts.length}</span>
     </button>
   </div>`);
@@ -733,17 +733,17 @@ function renderGroups(): void {
     const canDelete = count === 0 && inventory.groups.length > 1;
     const reason =
       count > 0
-        ? 'ホストが属しているグループは削除できません'
+        ? 'Cannot delete a group that has hosts'
         : inventory.groups.length <= 1
-          ? '最後のグループは削除できません'
-          : 'グループを削除';
+          ? 'Cannot delete the last group'
+          : 'Delete group';
     rows.push(`<div class="group-row${selectedGroup === group.name ? ' active' : ''}">
       <button type="button" class="group-select" data-select-group="${escapeHtml(group.name)}">
         <span class="group-name">${escapeHtml(group.name)}</span>
         <span class="group-count">${count}</span>
       </button>
-      <button type="button" class="group-edit" data-edit-group-vars="${escapeHtml(group.name)}" title="グループ変数を編集" aria-label="${escapeHtml(group.name)} のグループ変数を編集">✎</button>
-      <button type="button" class="group-del" data-delete-group="${escapeHtml(group.name)}" title="${escapeHtml(reason)}" aria-label="${escapeHtml(group.name)} を削除" ${canDelete ? '' : 'disabled'}>×</button>
+      <button type="button" class="group-edit" data-edit-group-vars="${escapeHtml(group.name)}" title="Edit group variables" aria-label="Edit group variables for ${escapeHtml(group.name)}">✎</button>
+      <button type="button" class="group-del" data-delete-group="${escapeHtml(group.name)}" title="${escapeHtml(reason)}" aria-label="Delete ${escapeHtml(group.name)}" ${canDelete ? '' : 'disabled'}>×</button>
     </div>`);
   }
   els.groupList.innerHTML = rows.join('');
@@ -754,20 +754,20 @@ function renderHosts(): void {
     selectedGroup === '__all__'
       ? inventory.hosts
       : inventory.hosts.filter((host) => host.groups.includes(selectedGroup));
-  els.hostsTitle.textContent = selectedGroup === '__all__' ? 'すべてのホスト' : `グループ: ${selectedGroup}`;
-  els.hostsCount.textContent = `${filtered.length} 台`;
+  els.hostsTitle.textContent = selectedGroup === '__all__' ? 'All Hosts' : `Group: ${selectedGroup}`;
+  els.hostsCount.textContent = `${filtered.length} hosts`;
 
   if (inventory.hosts.length === 0) {
     els.hostList.innerHTML = `<div class="empty-state">
-      <p>ホストがまだありません。</p>
-      <button type="button" class="btn primary small" data-empty-add-host>+ ホストを追加</button>
+      <p>No hosts yet.</p>
+      <button type="button" class="btn primary small" data-empty-add-host>+ Add Host</button>
     </div>`;
     return;
   }
   if (filtered.length === 0) {
     els.hostList.innerHTML = `<div class="empty-state">
-      <p>グループ「${escapeHtml(selectedGroup)}」にホストはありません。</p>
-      <button type="button" class="btn primary small" data-empty-add-host data-preset-group="${escapeHtml(selectedGroup)}">+ このグループにホストを追加</button>
+      <p>No hosts in group "${escapeHtml(selectedGroup)}".</p>
+      <button type="button" class="btn primary small" data-empty-add-host data-preset-group="${escapeHtml(selectedGroup)}">+ Add host to this group</button>
     </div>`;
     return;
   }
@@ -776,32 +776,32 @@ function renderHosts(): void {
     .map((host) => {
       const detail =
         host.connection === 'local'
-          ? 'localhost（このマシン）'
+          ? 'localhost (this machine)'
           : `${host.user ? `${host.user}@` : ''}${host.address || host.name}${host.port ? `:${host.port}` : ''}`;
       const keyInfo =
         host.connection === 'ssh' && host.keyFile
-          ? `<span class="host-key" title="SSH秘密鍵">鍵: ${escapeHtml(host.keyFile)}</span>`
+          ? `<span class="host-key" title="SSH private key">Key: ${escapeHtml(host.keyFile)}</span>`
           : '';
       const proxyInfo =
         host.connection === 'ssh' && host.proxyJump
-          ? `<span class="host-key" title="ProxyJump">経由: ${escapeHtml(host.proxyJump)}</span>`
+          ? `<span class="host-key" title="ProxyJump">Via: ${escapeHtml(host.proxyJump)}</span>`
           : '';
       const hostKeyBtn =
         host.connection === 'ssh'
-          ? `<button type="button" class="btn tiny secondary" data-host-action="hostkey" data-host-name="${escapeHtml(host.name)}">ホスト鍵</button>`
+          ? `<button type="button" class="btn tiny secondary" data-host-action="hostkey" data-host-name="${escapeHtml(host.name)}">Host Keys</button>`
           : '';
       return `<div class="host-row">
         <div class="host-main">
           <div class="host-name">${escapeHtml(host.name)}</div>
           <div class="host-sub"><span>${escapeHtml(detail)}</span>${keyInfo}${proxyInfo}</div>
         </div>
-        <span class="conn-badge ${host.connection}">${host.connection === 'local' ? 'ローカル' : 'SSH'}</span>
+        <span class="conn-badge ${host.connection}">${host.connection === 'local' ? 'Local' : 'SSH'}</span>
         <span class="group-badge">${escapeHtml(host.groups.join(', '))}</span>
         <div class="host-actions">
-          <button type="button" class="btn tiny secondary" data-host-action="ping" data-host-name="${escapeHtml(host.name)}" ${pingRunning ? 'disabled' : ''}>接続テスト</button>
+          <button type="button" class="btn tiny secondary" data-host-action="ping" data-host-name="${escapeHtml(host.name)}" ${pingRunning ? 'disabled' : ''}>Connection Test</button>
           ${hostKeyBtn}
-          <button type="button" class="btn tiny secondary" data-host-action="edit" data-host-name="${escapeHtml(host.name)}">編集</button>
-          <button type="button" class="btn tiny danger-ghost" data-host-action="delete" data-host-name="${escapeHtml(host.name)}">削除</button>
+          <button type="button" class="btn tiny secondary" data-host-action="edit" data-host-name="${escapeHtml(host.name)}">Edit</button>
+          <button type="button" class="btn tiny danger-ghost" data-host-action="delete" data-host-name="${escapeHtml(host.name)}">Delete</button>
         </div>
       </div>`;
     })
@@ -836,7 +836,7 @@ function syncHostDialogConnection(): void {
 
 function openHostDialog(host?: InventoryHost, presetGroup?: string): void {
   editingHostName = host?.name ?? null;
-  els.hostDialogTitle.textContent = host ? 'ホストを編集' : 'ホストを追加';
+  els.hostDialogTitle.textContent = host ? 'Edit Host' : 'Add Host';
   hideHostError();
 
   const groupNames = inventory.groups.map((group) => group.name);
@@ -870,7 +870,7 @@ function openHostDialog(host?: InventoryHost, presetGroup?: string): void {
 
 async function startPing(hostName: string): Promise<void> {
   if (pingRunning) {
-    showToast('接続テストが実行中です', 'error');
+    showToast('A connection test is already running', 'error');
     return;
   }
 
@@ -881,10 +881,10 @@ async function startPing(hostName: string): Promise<void> {
   pingToken = token;
   const checkBecome = els.pingBecomeCheck.checked;
 
-  els.pingTitle.textContent = `接続テスト: ${hostName}`;
+  els.pingTitle.textContent = `Connection Test: ${hostName}`;
   setPingNotice('');
-  renderLog(els.pingOutput, '', '接続テストを開始しています…');
-  setBadge(els.pingBadge, 'running', '実行中…');
+  renderLog(els.pingOutput, '', 'Starting connection test…');
+  setBadge(els.pingBadge, 'running', 'Running…');
   els.pingCancel.hidden = false;
   els.pingCancel.disabled = false;
   renderHosts();
@@ -934,7 +934,7 @@ async function startPing(hostName: string): Promise<void> {
         pingToken = null;
         pingRunId = null;
         pingRunning = false;
-        setBadge(els.pingBadge, 'error', '接続が切れました');
+        setBadge(els.pingBadge, 'error', 'Connection lost');
         els.pingCancel.hidden = true;
         renderHosts();
       },
@@ -944,7 +944,7 @@ async function startPing(hostName: string): Promise<void> {
     pingRunning = false;
     pingRunId = null;
     els.pingCancel.hidden = true;
-    setBadge(els.pingBadge, 'failed', '開始に失敗');
+    setBadge(els.pingBadge, 'failed', 'Failed to start');
     renderLog(els.pingOutput, `${errorMessage(error)}\n`, EMPTY_PING);
     renderHosts();
     showToast(errorMessage(error), 'error');
@@ -983,7 +983,7 @@ function isDirty(): boolean {
 
 function confirmDiscardChanges(): boolean {
   if (!isDirty()) return true;
-  return window.confirm('未保存の変更があります。破棄して移動しますか？');
+  return window.confirm('You have unsaved changes. Discard them and continue?');
 }
 
 function refreshDirtyUi(): void {
@@ -992,7 +992,7 @@ function refreshDirtyUi(): void {
     return;
   }
   const dirty = isDirty();
-  els.pbSaveState.textContent = dirty ? '未保存の変更あり' : '保存済み';
+  els.pbSaveState.textContent = dirty ? 'Unsaved changes' : 'Saved';
   els.pbSaveState.classList.toggle('dirty', dirty);
   els.pbSaveState.classList.toggle('saved', !dirty);
 }
@@ -1045,14 +1045,14 @@ function renderPlaybookList(): void {
   }
   els.playbookList.innerHTML = playbooks
     .map((playbook) => {
-      const modeLabel = playbook.mode === 'builder' ? 'ビルダー' : 'YAML';
+      const modeLabel = playbook.mode === 'builder' ? 'Builder' : 'YAML';
       return `<button type="button" class="pb-card" data-playbook-id="${escapeHtml(playbook.id)}">
         <span class="pb-card-main">
           <span class="pb-card-name">${escapeHtml(playbook.name)}</span>
           <span class="pb-card-file">playbooks/${escapeHtml(playbook.name)}.yml</span>
         </span>
         <span class="pb-target">${escapeHtml(playbook.target)}</span>
-        <span class="pb-card-meta">${playbook.taskCount} タスク ・ ${modeLabel} ・ ${escapeHtml(formatTime(playbook.updatedAt))} 更新</span>
+        <span class="pb-card-meta">${playbook.taskCount} tasks · ${modeLabel} · updated ${escapeHtml(formatTime(playbook.updatedAt))}</span>
         <span class="pb-card-open" aria-hidden="true">→</span>
       </button>`;
     })
@@ -1061,7 +1061,7 @@ function renderPlaybookList(): void {
 
 function hostDetail(host: InventoryHost): string {
   return host.connection === 'local'
-    ? 'このマシン'
+    ? 'This machine'
     : `${host.user ? `${host.user}@` : ''}${host.address || host.name}${host.port ? `:${host.port}` : ''}`;
 }
 
@@ -1078,24 +1078,24 @@ function inventoryTargetOptionsHtml(selected: string, emptyLabel?: string): stri
   if (emptyLabel !== undefined) {
     parts.push(`<option value="">${escapeHtml(emptyLabel)}</option>`);
   }
-  parts.push('<option value="all">すべてのホスト (all)</option>');
+  parts.push('<option value="all">All hosts (all)</option>');
 
   if (inventory.groups.length > 0) {
-    parts.push('<optgroup label="グループ">');
+    parts.push('<optgroup label="Groups">');
     for (const group of inventory.groups) {
       const count = inventory.hosts.filter((host) => host.groups.includes(group.name)).length;
       parts.push(
-        `<option value="${escapeHtml(group.name)}">${escapeHtml(group.name)}（${count}台）</option>`,
+        `<option value="${escapeHtml(group.name)}">${escapeHtml(group.name)} (${count} hosts)</option>`,
       );
     }
     parts.push('</optgroup>');
   }
 
   if (inventory.hosts.length > 0) {
-    parts.push('<optgroup label="ホスト">');
+    parts.push('<optgroup label="Hosts">');
     for (const host of inventory.hosts) {
       parts.push(
-        `<option value="${escapeHtml(host.name)}">${escapeHtml(host.name)}（${escapeHtml(hostDetail(host))}）</option>`,
+        `<option value="${escapeHtml(host.name)}">${escapeHtml(host.name)} (${escapeHtml(hostDetail(host))})</option>`,
       );
     }
     parts.push('</optgroup>');
@@ -1103,7 +1103,7 @@ function inventoryTargetOptionsHtml(selected: string, emptyLabel?: string): stri
 
   if (selected !== '' && !targetExistsInInventory(selected)) {
     parts.push(
-      `<option value="${escapeHtml(selected)}">${escapeHtml(selected)}（inventoryにありません）</option>`,
+      `<option value="${escapeHtml(selected)}">${escapeHtml(selected)} (not in inventory)</option>`,
     );
   }
   return parts.join('');
@@ -1117,16 +1117,16 @@ function renderPlaybookTargetOptions(): void {
 
 function describeTarget(target: string): string {
   if (target === 'all') {
-    return `すべてのホスト (all)（${inventory.hosts.length}台）`;
+    return `All hosts (all) (${inventory.hosts.length} hosts)`;
   }
   if (inventory.groups.some((group) => group.name === target)) {
     const hosts = inventory.hosts.filter((host) => host.groups.includes(target));
     const names = hosts.map((host) => host.name).join(', ');
-    return `グループ: ${target}${hosts.length > 0 ? `（${names}）` : '（ホストなし）'}`;
+    return `Group: ${target}${hosts.length > 0 ? ` (${names})` : ' (no hosts)'}`;
   }
   const host = inventory.hosts.find((item) => item.name === target);
-  if (host) return `ホスト: ${host.name}（${hostDetail(host)}）`;
-  return `対象が見つかりません: ${target}`;
+  if (host) return `Host: ${host.name} (${hostDetail(host)})`;
+  return `Target not found: ${target}`;
 }
 
 function renderRunOptions(): void {
@@ -1136,7 +1136,7 @@ function renderRunOptions(): void {
   }
   els.runLimit.innerHTML = inventoryTargetOptionsHtml(
     runLimitValue,
-    `絞り込まない（Playbookの対象: ${activePlaybook.target}）`,
+    `Do not limit (Playbook target: ${activePlaybook.target})`,
   );
   els.runLimit.value = runLimitValue;
   updateRunTargetLabel();
@@ -1160,31 +1160,67 @@ function updateRunTargetLabel(): void {
   }
   const base = describeTarget(playbook.target);
   els.runTargetLabel.textContent = runLimitValue
-    ? `${base} → 絞り込み: ${describeTarget(runLimitValue)}`
+    ? `${base} → limit: ${describeTarget(runLimitValue)}`
     : base;
 }
 
 function nameWarning(playbook: Playbook): string {
   const errors: string[] = [];
   if (!isValidPlaybookName(playbook.name.trim())) {
-    errors.push('Playbook名は半角英数字と _ - で入力してください');
+    errors.push('Playbook name must use letters, numbers, _ and -');
   }
   if (!targetExistsInInventory(playbook.target)) {
-    errors.push('対象（グループまたはホスト）が存在しません');
+    errors.push('Target (group or host) does not exist');
   }
   return errors.join(' / ');
 }
 
-function renderTaskField(task: PlaybookTask, field: ModuleField, taskIndex: number): string {
+function taskSettingKey(taskId: string, kind: 'param' | 'advanced', name: string): string {
+  return `${taskId}:${kind}:${name}`;
+}
+
+function isTaskFieldConfigured(task: PlaybookTask, field: ModuleField): boolean {
+  if (field.required) return true;
+  const raw = task.params[field.name];
+  const def = fieldDefault(field);
+  if (field.type === 'boolean') {
+    return typeof raw === 'boolean' && raw !== (def === true);
+  }
+  if (raw === undefined || raw === null) return false;
+  const text = String(raw);
+  if (text.trim() === '') return false;
+  if (typeof def === 'string' && text === def) return false;
+  return true;
+}
+
+function isTaskFieldVisible(task: PlaybookTask, field: ModuleField): boolean {
+  return (
+    isTaskFieldConfigured(task, field) ||
+    revealedTaskSettings.has(taskSettingKey(task.id, 'param', field.name))
+  );
+}
+
+function renderTaskField(
+  task: PlaybookTask,
+  field: ModuleField,
+  taskIndex: number,
+  removable: boolean,
+): string {
   const id = `tf-${taskIndex}-${field.name}`;
   const raw = getFieldValue(field, task.params);
+  const removeBtn = removable
+    ? `<button type="button" class="setting-remove" data-remove-param="${escapeHtml(field.name)}" title="Remove setting" aria-label="Remove ${escapeHtml(field.label)} setting">×</button>`
+    : '';
 
   if (field.type === 'boolean') {
     return `<div class="field field-check">
-      <label class="check" for="${id}">
-        <input type="checkbox" id="${id}" data-param="${escapeHtml(field.name)}" ${raw === true ? 'checked' : ''} />
-        <span>${escapeHtml(field.label)}</span>
-      </label>
+      <div class="field-head field-check-head">
+        <label class="check" for="${id}">
+          <input type="checkbox" id="${id}" data-param="${escapeHtml(field.name)}" ${raw === true ? 'checked' : ''} />
+          <span>${escapeHtml(field.label)}</span>
+        </label>
+        ${removeBtn}
+      </div>
       ${field.help ? `<p class="hint">${escapeHtml(field.help)}</p>` : ''}
     </div>`;
   }
@@ -1192,9 +1228,9 @@ function renderTaskField(task: PlaybookTask, field: ModuleField, taskIndex: numb
   const value = typeof raw === 'string' ? raw : '';
   const isTextarea = field.type === 'textarea' || field.type === 'yaml';
   const placeholder = escapeHtml(
-    field.placeholder ?? (field.type === 'yaml' ? '{"key": "value"} または YAML' : ''),
+    field.placeholder ?? (field.type === 'yaml' ? '{"key": "value"} or YAML' : ''),
   );
-  const required = field.required ? '<span class="req">必須</span>' : '';
+  const required = field.required ? '<span class="req">Required</span>' : '';
   let control: string;
 
   if (isTextarea) {
@@ -1203,7 +1239,7 @@ function renderTaskField(task: PlaybookTask, field: ModuleField, taskIndex: numb
   } else if (field.type === 'select') {
     const optionsHtml: string[] = [];
     if (field.allowEmpty) {
-      optionsHtml.push(`<option value="" ${value === '' ? 'selected' : ''}>（未指定）</option>`);
+      optionsHtml.push(`<option value="" ${value === '' ? 'selected' : ''}>(Not set)</option>`);
     }
     for (const option of field.options ?? []) {
       optionsHtml.push(
@@ -1217,17 +1253,225 @@ function renderTaskField(task: PlaybookTask, field: ModuleField, taskIndex: numb
 
   const span = isTextarea ? ' span-2' : '';
   return `<div class="field${span}">
-    <label for="${id}">${escapeHtml(field.label)}${required}</label>
+    <div class="field-head">
+      <label for="${id}">${escapeHtml(field.label)}${required}</label>
+      ${removeBtn}
+    </div>
     ${control}
     ${field.help ? `<p class="hint">${escapeHtml(field.help)}</p>` : ''}
   </div>`;
+}
+
+type AdvancedKey =
+  | 'when'
+  | 'loop'
+  | 'register'
+  | 'become'
+  | 'delegateTo'
+  | 'tags'
+  | 'until'
+  | 'retries'
+  | 'delay'
+  | 'changedWhen'
+  | 'failedWhen'
+  | 'runOnce'
+  | 'noLog'
+  | 'ignoreErrors';
+
+interface AdvancedOptionDef {
+  key: AdvancedKey;
+  label: string;
+  kind: 'text' | 'textarea' | 'select' | 'checkbox';
+  placeholder?: string;
+  hint?: string;
+}
+
+const ADVANCED_OPTIONS: AdvancedOptionDef[] = [
+  {
+    key: 'when',
+    label: 'Run condition (when)',
+    kind: 'text',
+    placeholder: "ansible_os_family == 'Debian'",
+  },
+  {
+    key: 'loop',
+    label: 'Loop items (loop)',
+    kind: 'textarea',
+    placeholder: 'One item per line, e.g.\ngit\ncurl',
+    hint: 'One item per line (commas also work). Reference {{ item }} inside parameters.',
+  },
+  {
+    key: 'register',
+    label: 'Save result to variable (register)',
+    kind: 'text',
+    placeholder: 'result',
+  },
+  { key: 'become', label: 'Per-task sudo (become)', kind: 'select' },
+  {
+    key: 'delegateTo',
+    label: 'Delegate to host (delegate_to)',
+    kind: 'text',
+    placeholder: 'localhost',
+  },
+  { key: 'tags', label: 'Tags (comma separated)', kind: 'text', placeholder: 'setup, web' },
+  {
+    key: 'until',
+    label: 'Retry until condition (until)',
+    kind: 'text',
+    placeholder: 'result.rc == 0',
+  },
+  { key: 'retries', label: 'Retries (retries)', kind: 'text', placeholder: '3' },
+  { key: 'delay', label: 'Retry delay in seconds (delay)', kind: 'text', placeholder: '5' },
+  {
+    key: 'changedWhen',
+    label: 'Changed condition (changed_when)',
+    kind: 'text',
+    placeholder: 'false',
+  },
+  {
+    key: 'failedWhen',
+    label: 'Failed condition (failed_when)',
+    kind: 'text',
+    placeholder: 'false',
+  },
+  { key: 'runOnce', label: 'Run once (run_once)', kind: 'checkbox' },
+  { key: 'noLog', label: 'Hide values in logs (no_log)', kind: 'checkbox' },
+  { key: 'ignoreErrors', label: 'Ignore errors (ignore_errors)', kind: 'checkbox' },
+];
+
+function isAdvancedConfigured(task: PlaybookTask, key: AdvancedKey): boolean {
+  switch (key) {
+    case 'become':
+      return task.become === 'yes' || task.become === 'no';
+    case 'runOnce':
+      return task.runOnce === true;
+    case 'noLog':
+      return task.noLog === true;
+    case 'ignoreErrors':
+      return task.ignoreErrors === true;
+    case 'when':
+      return (task.when ?? '').trim() !== '';
+    case 'loop':
+      return (task.loop ?? '').trim() !== '';
+    case 'register':
+      return (task.register ?? '').trim() !== '';
+    case 'delegateTo':
+      return (task.delegateTo ?? '').trim() !== '';
+    case 'tags':
+      return (task.tags ?? '').trim() !== '';
+    case 'until':
+      return (task.until ?? '').trim() !== '';
+    case 'retries':
+      return (task.retries ?? '').trim() !== '';
+    case 'delay':
+      return (task.delay ?? '').trim() !== '';
+    case 'changedWhen':
+      return (task.changedWhen ?? '').trim() !== '';
+    case 'failedWhen':
+      return (task.failedWhen ?? '').trim() !== '';
+  }
+}
+
+function isAdvancedVisible(task: PlaybookTask, key: AdvancedKey): boolean {
+  return (
+    isAdvancedConfigured(task, key) ||
+    revealedTaskSettings.has(taskSettingKey(task.id, 'advanced', key))
+  );
+}
+
+function renderAdvancedField(task: PlaybookTask, option: AdvancedOptionDef, taskIndex: number): string {
+  const id = `tf-${taskIndex}-${option.key}`;
+  const removeBtn = `<button type="button" class="setting-remove" data-remove-advanced="${option.key}" title="Remove setting" aria-label="Remove ${escapeHtml(option.label)} setting">×</button>`;
+  const hint = option.hint ? `<p class="hint">${escapeHtml(option.hint)}</p>` : '';
+
+  if (option.kind === 'checkbox') {
+    const checked = task[option.key] === true;
+    return `<div class="field field-check">
+      <div class="field-head field-check-head">
+        <label class="check" for="${id}">
+          <input type="checkbox" id="${id}" data-advanced="${option.key}" ${checked ? 'checked' : ''} />
+          <span>${escapeHtml(option.label)}</span>
+        </label>
+        ${removeBtn}
+      </div>
+      ${hint}
+    </div>`;
+  }
+
+  if (option.kind === 'select') {
+    const value = task.become ?? '';
+    return `<div class="field">
+      <div class="field-head">
+        <label for="${id}">${escapeHtml(option.label)}</label>
+        ${removeBtn}
+      </div>
+      <select id="${id}" data-advanced="${option.key}">
+        <option value="" ${value === '' ? 'selected' : ''}>Follow Playbook setting</option>
+        <option value="yes" ${value === 'yes' ? 'selected' : ''}>Enable</option>
+        <option value="no" ${value === 'no' ? 'selected' : ''}>Disable</option>
+      </select>
+      ${hint}
+    </div>`;
+  }
+
+  if (option.kind === 'textarea') {
+    const value = (task[option.key] as string | undefined) ?? '';
+    return `<div class="field span-2">
+      <div class="field-head">
+        <label for="${id}">${escapeHtml(option.label)}</label>
+        ${removeBtn}
+      </div>
+      <textarea id="${id}" data-advanced="${option.key}" rows="3" placeholder="${escapeHtml(option.placeholder ?? '')}" spellcheck="false">${escapeHtml(value)}</textarea>
+      ${hint}
+    </div>`;
+  }
+
+  const value = (task[option.key] as string | undefined) ?? '';
+  return `<div class="field">
+    <div class="field-head">
+      <label for="${id}">${escapeHtml(option.label)}</label>
+      ${removeBtn}
+    </div>
+    <input type="text" id="${id}" data-advanced="${option.key}" value="${escapeHtml(value)}" placeholder="${escapeHtml(option.placeholder ?? '')}" spellcheck="false" />
+    ${hint}
+  </div>`;
+}
+
+function renderSettingAddRow(
+  taskIndex: number,
+  kind: 'param' | 'advanced',
+  options: Array<{ value: string; label: string }>,
+): string {
+  if (options.length === 0) return '';
+  const id = `tf-${taskIndex}-add-${kind}`;
+  const attr = kind === 'param' ? 'data-add-param' : 'data-add-advanced';
+  return `<div class="setting-add-row">
+    <label for="${id}">Add setting</label>
+    <select id="${id}" ${attr}>
+      <option value="">Choose a setting…</option>
+      ${options
+        .map(
+          (option) =>
+            `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`,
+        )
+        .join('')}
+    </select>
+  </div>`;
+}
+
+function focusTaskSetting(taskIndex: number, name: string): void {
+  const id = `tf-${taskIndex}-${name}`;
+  window.requestAnimationFrame(() => {
+    const el = document.getElementById(id);
+    if (el instanceof HTMLElement) el.focus();
+  });
 }
 
 function renderTaskList(): void {
   if (!activePlaybook) return;
   const tasks = activePlaybook.tasks;
   if (tasks.length === 0) {
-    els.taskList.innerHTML = '<div class="task-list-empty">タスクがありません</div>';
+    els.taskList.innerHTML = '<div class="task-list-empty">No tasks</div>';
     return;
   }
   els.taskList.innerHTML = tasks
@@ -1239,10 +1483,10 @@ function renderTaskList(): void {
         <span class="task-item-index">${index + 1}</span>
         <span class="task-item-icon">${iconSvg(mod?.icon ?? 'terminal')}</span>
         <span class="task-item-text">
-          <span class="task-item-name" data-task-summary>${escapeHtml(task.name || '（無名タスク）')}</span>
+          <span class="task-item-name" data-task-summary>${escapeHtml(task.name || '(Untitled task)')}</span>
           <span class="task-item-module">${escapeHtml(mod?.label ?? task.module)}</span>
         </span>
-        <span class="task-item-error" title="要修正" ${hasError ? '' : 'hidden'}>!</span>
+        <span class="task-item-error" title="Needs fixes" ${hasError ? '' : 'hidden'}>!</span>
       </button>`;
     })
     .join('');
@@ -1255,115 +1499,71 @@ function renderTaskDetail(): void {
   if (index < 0) {
     els.taskDetail.innerHTML = `<div class="task-detail-empty">${
       tasks.length === 0
-        ? '左の「+ タスクを追加」から最初のタスクを追加してください。'
-        : '左のタスク一覧から編集したいタスクを選択してください。'
+        ? 'Click "+ Add Task" on the left to add your first task.'
+        : 'Select a task from the list on the left to edit it.'
     }</div>`;
     return;
   }
 
   const task = tasks[index];
   const mod = moduleForTask(task);
-  const fieldsHtml = mod.fields.map((field) => renderTaskField(task, field, index)).join('');
-  const becomeYes = task.become === 'yes' ? 'selected' : '';
-  const becomeNo = task.become === 'no' ? 'selected' : '';
+  const visibleFields = mod.fields.filter((field) => isTaskFieldVisible(task, field));
+  const hiddenFields = mod.fields.filter((field) => !isTaskFieldVisible(task, field));
+  const fieldsHtml = visibleFields
+    .map((field) => renderTaskField(task, field, index, !field.required))
+    .join('');
+  const paramPicker = renderSettingAddRow(
+    index,
+    'param',
+    hiddenFields.map((field) => ({ value: field.name, label: field.label })),
+  );
+  const visibleAdvanced = ADVANCED_OPTIONS.filter((option) => isAdvancedVisible(task, option.key));
+  const hiddenAdvanced = ADVANCED_OPTIONS.filter((option) => !isAdvancedVisible(task, option.key));
+  const advancedHtml = visibleAdvanced
+    .map((option) => renderAdvancedField(task, option, index))
+    .join('');
+  const advancedPicker = renderSettingAddRow(
+    index,
+    'advanced',
+    hiddenAdvanced.map((option) => ({ value: option.key, label: option.label })),
+  );
   const caution = moduleCaution(task.module);
   const cautionHtml = caution
-    ? `<div class="task-caution"><strong>注意:</strong> ${escapeHtml(caution)}</div>`
+    ? `<div class="task-caution"><strong>Caution:</strong> ${escapeHtml(caution)}</div>`
     : '';
+
   els.taskDetail.innerHTML = `<div class="task-detail-head">
       <div>
-        <div class="task-detail-title">タスク ${index + 1}</div>
+        <div class="task-detail-title">Task ${index + 1}</div>
         <div class="task-detail-module">${escapeHtml(task.module)}</div>
       </div>
       <div class="task-head-actions">
-        <button type="button" class="icon-btn" data-task-action="up" title="上へ移動" ${index === 0 ? 'disabled' : ''}>↑ 上へ</button>
-        <button type="button" class="icon-btn" data-task-action="down" title="下へ移動" ${index === tasks.length - 1 ? 'disabled' : ''}>↓ 下へ</button>
-        <button type="button" class="icon-btn" data-task-action="duplicate" title="複製">複製</button>
-        <button type="button" class="icon-btn danger" data-task-action="delete" title="削除">削除</button>
+        <button type="button" class="icon-btn" data-task-action="up" title="Move up" ${index === 0 ? 'disabled' : ''}>↑ Up</button>
+        <button type="button" class="icon-btn" data-task-action="down" title="Move down" ${index === tasks.length - 1 ? 'disabled' : ''}>↓ Down</button>
+        <button type="button" class="icon-btn" data-task-action="duplicate" title="Duplicate">Duplicate</button>
+        <button type="button" class="icon-btn danger" data-task-action="delete" title="Delete">Delete</button>
       </div>
     </div>
     <div class="task-detail-body">
       <div class="task-name-row">
         <div class="field">
-          <label for="tf-${index}-name">タスク名 <span class="req">必須</span></label>
-          <input type="text" id="tf-${index}-name" data-task-name value="${escapeHtml(task.name)}" placeholder="タスクの説明" spellcheck="false" />
+          <div class="field-head">
+            <label for="tf-${index}-name">Task name <span class="req">Required</span></label>
+          </div>
+          <input type="text" id="tf-${index}-name" data-task-name value="${escapeHtml(task.name)}" placeholder="Task description" spellcheck="false" />
         </div>
         <span class="module-chip">${escapeHtml(mod?.label ?? task.module)}</span>
       </div>
       ${cautionHtml}
-      <div class="fields task-fields">${fieldsHtml}</div>
-      <details class="task-advanced">
-        <summary>詳細設定（条件・ループ・タスクオプション）</summary>
-        <div class="fields task-fields">
-          <div class="field">
-            <label for="tf-${index}-when">when（実行条件）</label>
-            <input type="text" id="tf-${index}-when" data-advanced="when" value="${escapeHtml(task.when ?? '')}" placeholder="ansible_os_family == 'Debian'" spellcheck="false" />
-          </div>
-          <div class="field">
-            <label for="tf-${index}-register">register（結果を変数に保存）</label>
-            <input type="text" id="tf-${index}-register" data-advanced="register" value="${escapeHtml(task.register ?? '')}" placeholder="result" spellcheck="false" />
-          </div>
-          <div class="field">
-            <label for="tf-${index}-become">become（タスク個別の sudo 切替）</label>
-            <select id="tf-${index}-become" data-advanced="become">
-              <option value="" ${!task.become ? 'selected' : ''}>Playbook の設定に従う</option>
-              <option value="yes" ${becomeYes}>有効にする</option>
-              <option value="no" ${becomeNo}>無効にする</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="tf-${index}-delegateTo">delegate_to（別ホストで実行）</label>
-            <input type="text" id="tf-${index}-delegateTo" data-advanced="delegateTo" value="${escapeHtml(task.delegateTo ?? '')}" placeholder="localhost" spellcheck="false" />
-          </div>
-          <div class="field span-2">
-            <label for="tf-${index}-loop">loop（繰り返し項目）</label>
-            <textarea id="tf-${index}-loop" data-advanced="loop" rows="3" placeholder="1行に1項目。例:&#10;git&#10;curl" spellcheck="false">${escapeHtml(task.loop ?? '')}</textarea>
-            <p class="hint">1行に1項目（カンマ区切りも可）。パラメータ内では {{ item }} で参照できます。</p>
-          </div>
-          <div class="field">
-            <label for="tf-${index}-tags">tags（カンマ区切り）</label>
-            <input type="text" id="tf-${index}-tags" data-advanced="tags" value="${escapeHtml(task.tags ?? '')}" placeholder="setup, web" spellcheck="false" />
-          </div>
-          <div class="field">
-            <label for="tf-${index}-until">until（成功になる条件）</label>
-            <input type="text" id="tf-${index}-until" data-advanced="until" value="${escapeHtml(task.until ?? '')}" placeholder="result.rc == 0" spellcheck="false" />
-          </div>
-          <div class="field">
-            <label for="tf-${index}-retries">retries（再試行回数）</label>
-            <input type="text" id="tf-${index}-retries" data-advanced="retries" value="${escapeHtml(task.retries ?? '')}" placeholder="3" inputmode="numeric" spellcheck="false" />
-          </div>
-          <div class="field">
-            <label for="tf-${index}-delay">delay（待機秒）</label>
-            <input type="text" id="tf-${index}-delay" data-advanced="delay" value="${escapeHtml(task.delay ?? '')}" placeholder="5" inputmode="numeric" spellcheck="false" />
-          </div>
-          <div class="field">
-            <label for="tf-${index}-changedWhen">changed_when（変更判定）</label>
-            <input type="text" id="tf-${index}-changedWhen" data-advanced="changedWhen" value="${escapeHtml(task.changedWhen ?? '')}" placeholder="false" spellcheck="false" />
-          </div>
-          <div class="field">
-            <label for="tf-${index}-failedWhen">failed_when（失敗判定）</label>
-            <input type="text" id="tf-${index}-failedWhen" data-advanced="failedWhen" value="${escapeHtml(task.failedWhen ?? '')}" placeholder="false" spellcheck="false" />
-          </div>
-          <div class="field">
-            <label class="check">
-              <input type="checkbox" data-advanced="runOnce" ${task.runOnce ? 'checked' : ''} />
-              <span>1回だけ実行する (run_once)</span>
-            </label>
-          </div>
-          <div class="field">
-            <label class="check">
-              <input type="checkbox" data-advanced="noLog" ${task.noLog ? 'checked' : ''} />
-              <span>ログに値を出さない (no_log)</span>
-            </label>
-          </div>
-          <div class="field span-2">
-            <label class="check">
-              <input type="checkbox" data-advanced="ignoreErrors" ${task.ignoreErrors ? 'checked' : ''} />
-              <span>エラーを無視する (ignore_errors)</span>
-            </label>
-          </div>
-        </div>
-      </details>
+      <div class="task-settings-section">
+        ${fieldsHtml ? `<div class="fields task-fields">${fieldsHtml}</div>` : '<p class="hint settings-empty">No module settings.</p>'}
+        ${paramPicker}
+      </div>
+      <div class="task-settings-section">
+        <div class="task-settings-title">Advanced settings</div>
+        ${advancedHtml ? `<div class="fields task-fields">${advancedHtml}</div>` : '<p class="hint settings-empty">No advanced settings configured.</p>'}
+        ${advancedPicker}
+      </div>
       <div class="task-errors" hidden></div>
     </div>`;
 }
@@ -1376,8 +1576,8 @@ function renderTasks(): void {
   }
   els.builderHint.textContent =
     tasks.length === 0
-      ? '「+ タスクを追加」から最初のタスクを追加してください。'
-      : `${tasks.length} 個のタスク`;
+      ? 'Click "+ Add Task" to add your first task.'
+      : `${tasks.length} tasks`;
 
   renderTaskList();
   renderTaskDetail();
@@ -1402,7 +1602,7 @@ function updateBuilderValidation(): void {
 
   activePlaybook.tasks.forEach((task, index) => {
     const taskErrors = validateTask(task, getKnownModule(task.module));
-    for (const error of taskErrors) errors.push(`タスク${index + 1}: ${error}`);
+    for (const error of taskErrors) errors.push(`Task ${index + 1}: ${error}`);
     const item = findTaskItem(task.id);
     if (item) {
       const dot = item.querySelector<HTMLElement>('.task-item-error');
@@ -1419,7 +1619,7 @@ function updateBuilderValidation(): void {
 
   els.builderWarnings.textContent = errors[0] ?? '';
   els.builderWarnings.title = errors.join('\n');
-  els.previewWarnings.textContent = errors.length > 0 ? `要修正: ${errors.length}件` : '';
+  els.previewWarnings.textContent = errors.length > 0 ? `Needs fixes: ${errors.length}` : '';
   els.previewWarnings.title = errors.join('\n');
 }
 
@@ -1432,7 +1632,7 @@ function afterPlaybookChange(structural = false): void {
   if (!activePlaybook) return;
   if (!runRunning) els.applyFromCheckBtn.hidden = true;
   els.pbFileName.textContent = activePlaybook.name || '…';
-  els.pbCrumbName.textContent = activePlaybook.name || '（無名）';
+  els.pbCrumbName.textContent = activePlaybook.name || '(Untitled)';
   if (activePlaybook.mode === 'builder') {
     if (structural) {
       renderTasks();
@@ -1453,7 +1653,7 @@ function renderEditorAll(): void {
 
   els.pbName.value = playbook.name;
   els.pbFileName.textContent = playbook.name || '…';
-  els.pbCrumbName.textContent = playbook.name || '（無名）';
+  els.pbCrumbName.textContent = playbook.name || '(Untitled)';
   els.pbBecome.checked = playbook.become;
   renderPlaybookTargetOptions();
   els.pbTarget.value = playbook.target;
@@ -1573,7 +1773,7 @@ async function savePlaybook(silent = false): Promise<Playbook | null> {
     renderRunOptions();
     updateRunTargetLabel();
     await refreshPlaybookList();
-    if (!silent) showToast('保存しました');
+    if (!silent) showToast('Saved');
     return saved;
   } catch (error) {
     const message = errorMessage(error);
@@ -1586,11 +1786,11 @@ async function savePlaybook(silent = false): Promise<Playbook | null> {
 async function deleteActivePlaybook(): Promise<void> {
   if (!activePlaybook) return;
   if (runRunning) {
-    showToast('実行中は削除できません', 'error');
+    showToast('Cannot delete while a run is in progress', 'error');
     return;
   }
   const name = activePlaybook.name;
-  if (!window.confirm(`Playbook「${name}」を削除しますか？\nplaybooks/${name}.yml も削除されます。`)) return;
+  if (!window.confirm(`Delete Playbook "${name}"?\nplaybooks/${name}.yml will also be deleted.`)) return;
   try {
     await api(`/api/playbooks/${encodeURIComponent(activePlaybook.id)}`, { method: 'DELETE' });
     activePlaybook = null;
@@ -1601,7 +1801,7 @@ async function deleteActivePlaybook(): Promise<void> {
     await refreshPlaybookList();
     updatePlaybookScreens();
     renderPlaybookList();
-    showToast('Playbook を削除しました');
+    showToast('Playbook deleted');
   } catch (error) {
     showToast(errorMessage(error), 'error');
   }
@@ -1620,7 +1820,7 @@ function setPlaybookMode(mode: PlaybookMode): void {
   const generated = generatePlaybookYaml(activePlaybook, lookupForPlaybook(activePlaybook));
   if (activePlaybook.yaml.trim() !== generated.trim()) {
     const confirmed = window.confirm(
-      '直接編集した YAML は破棄され、ビルダーの内容に戻ります。よろしいですか？',
+      'Your directly edited YAML will be discarded and replaced with the builder content. Continue?',
     );
     if (!confirmed) return;
   }
@@ -1643,6 +1843,25 @@ function handleTaskFieldEvent(event: Event): void {
   }
   const task = activePlaybook.tasks.find((item) => item.id === selectedTaskId);
   if (!task) return;
+  const taskIndex = activePlaybook.tasks.indexOf(task);
+
+  if (target instanceof HTMLSelectElement && target.hasAttribute('data-add-param')) {
+    const name = target.value;
+    if (!name) return;
+    revealedTaskSettings.add(taskSettingKey(task.id, 'param', name));
+    renderTaskDetail();
+    focusTaskSetting(taskIndex, name);
+    return;
+  }
+
+  if (target instanceof HTMLSelectElement && target.hasAttribute('data-add-advanced')) {
+    const key = target.value as AdvancedKey;
+    if (!key || !ADVANCED_OPTIONS.some((option) => option.key === key)) return;
+    revealedTaskSettings.add(taskSettingKey(task.id, 'advanced', key));
+    renderTaskDetail();
+    focusTaskSetting(taskIndex, key);
+    return;
+  }
 
   const paramName = target.dataset.param;
   if (paramName) {
@@ -1656,7 +1875,7 @@ function handleTaskFieldEvent(event: Event): void {
     task.name = target.value;
     const item = findTaskItem(task.id);
     const summary = item?.querySelector<HTMLElement>('[data-task-summary]');
-    if (summary) summary.textContent = target.value || '（無名タスク）';
+    if (summary) summary.textContent = target.value || '(Untitled task)';
     afterPlaybookChange(false);
     return;
   }
@@ -1692,10 +1911,80 @@ function selectTask(taskId: string): void {
 
 function handleTaskActionClick(event: MouseEvent): void {
   if (!activePlaybook || activePlaybook.mode !== 'builder' || !selectedTaskId) return;
-  const button = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-task-action]') : null;
-  if (!button) return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target) return;
   const tasks = activePlaybook.tasks;
-  const index = tasks.findIndex((task) => task.id === selectedTaskId);
+  const task = tasks.find((item) => item.id === selectedTaskId);
+  if (!task) return;
+
+  const removeParamBtn = target.closest<HTMLElement>('[data-remove-param]');
+  if (removeParamBtn) {
+    const paramName = removeParamBtn.dataset.removeParam;
+    if (!paramName) return;
+    const field = moduleForTask(task).fields.find((item) => item.name === paramName);
+    if (!field || field.required) return;
+    delete task.params[paramName];
+    revealedTaskSettings.delete(taskSettingKey(task.id, 'param', paramName));
+    afterPlaybookChange(true);
+    return;
+  }
+
+  const removeAdvancedBtn = target.closest<HTMLElement>('[data-remove-advanced]');
+  if (removeAdvancedBtn) {
+    const key = removeAdvancedBtn.dataset.removeAdvanced as AdvancedKey;
+    if (!ADVANCED_OPTIONS.some((option) => option.key === key)) return;
+    switch (key) {
+      case 'when':
+        task.when = '';
+        break;
+      case 'loop':
+        task.loop = '';
+        break;
+      case 'register':
+        task.register = '';
+        break;
+      case 'become':
+        delete task.become;
+        break;
+      case 'delegateTo':
+        task.delegateTo = '';
+        break;
+      case 'tags':
+        task.tags = '';
+        break;
+      case 'until':
+        task.until = '';
+        break;
+      case 'retries':
+        task.retries = '';
+        break;
+      case 'delay':
+        task.delay = '';
+        break;
+      case 'changedWhen':
+        task.changedWhen = '';
+        break;
+      case 'failedWhen':
+        task.failedWhen = '';
+        break;
+      case 'runOnce':
+        task.runOnce = false;
+        break;
+      case 'noLog':
+        task.noLog = false;
+        break;
+      case 'ignoreErrors':
+        task.ignoreErrors = false;
+        break;
+    }
+    revealedTaskSettings.delete(taskSettingKey(task.id, 'advanced', key));
+    afterPlaybookChange(true);
+    return;
+  }
+
+  const button = target.closest<HTMLElement>('[data-task-action]');
+  if (!button) return;
+  const index = tasks.findIndex((item) => item.id === selectedTaskId);
   if (index < 0) return;
   const action = button.dataset.taskAction;
 
@@ -1712,8 +2001,11 @@ function handleTaskActionClick(event: MouseEvent): void {
     selectedTaskId = copy.id;
     afterPlaybookChange(true);
   } else if (action === 'delete') {
-    const label = tasks[index].name || '（無名タスク）';
-    if (!window.confirm(`タスク「${label}」を削除しますか？`)) return;
+    const label = tasks[index].name || '(Untitled task)';
+    if (!window.confirm(`Delete task "${label}"?`)) return;
+    for (const key of [...revealedTaskSettings]) {
+      if (key.startsWith(`${tasks[index].id}:`)) revealedTaskSettings.delete(key);
+    }
     tasks.splice(index, 1);
     selectedTaskId = tasks[index]?.id ?? tasks[index - 1]?.id ?? null;
     afterPlaybookChange(true);
@@ -1729,7 +2021,7 @@ function renderModuleList(): void {
 
   if (filtered.length === 0) {
     els.moduleList.innerHTML =
-      '<div class="empty-state">該当するモジュールがありません。検索語を変えてください。</div>';
+      '<div class="empty-state">No matching modules. Try a different search.</div>';
     return;
   }
 
@@ -1738,7 +2030,7 @@ function renderModuleList(): void {
     .map((mod) => {
       const caution = moduleCaution(mod.name);
       const cautionBadge = caution
-        ? `<span class="module-caution" title="${escapeHtml(caution)}">注意</span>`
+        ? `<span class="module-caution" title="${escapeHtml(caution)}">Caution</span>`
         : '';
       return `<button type="button" class="module-item" data-module-name="${escapeHtml(mod.name)}">
         <span class="module-icon">${iconSvg(mod.icon)}</span>
@@ -1752,7 +2044,7 @@ function renderModuleList(): void {
     .join('');
   const more =
     filtered.length > shown.length
-      ? `<div class="module-more-note">他 ${filtered.length - shown.length} 件あります。検索で絞り込んでください。</div>`
+      ? `<div class="module-more-note">${filtered.length - shown.length} more modules. Narrow the list with search.</div>`
       : '';
   els.moduleList.innerHTML = html + more;
 }
@@ -1846,32 +2138,32 @@ function openCredentialPrompt(
   hideCredentialError();
   els.sudoPassword.value = '';
   if (mode === 'sudo') {
-    els.sudoDialogTitle.textContent = 'sudo パスワードが必要です';
+    els.sudoDialogTitle.textContent = 'sudo Password Required';
     els.sudoLead.textContent =
-      'sudo の認証に失敗しました。パスワードを入力すると、同じ内容で再実行します。';
-    els.sudoPasswordLabel.textContent = 'sudo パスワード';
+      'sudo authentication failed. Enter the password to retry the same operation.';
+    els.sudoPasswordLabel.textContent = 'sudo Password';
     els.sudoHint.textContent =
-      'パスワードは実行時だけ一時ファイルに保存し、終了時に削除します。履歴には残りません。';
-    els.sudoRetryBtn.textContent = 'パスワードで再実行';
-    els.sudoPassword.placeholder = 'パスワード';
+      'The password is stored in a temporary file only for the run and deleted when it finishes. It is not saved in history.';
+    els.sudoRetryBtn.textContent = 'Retry with Password';
+    els.sudoPassword.placeholder = 'Password';
   } else if (mode === 'passphrase') {
-    els.sudoDialogTitle.textContent = 'SSH鍵のパスフレーズが必要です';
+    els.sudoDialogTitle.textContent = 'SSH Key Passphrase Required';
     els.sudoLead.textContent =
-      'SSH秘密鍵の復号に失敗しました。パスフレーズを入力すると、同じ内容で再実行します。';
-    els.sudoPasswordLabel.textContent = 'SSH鍵のパスフレーズ';
+      'Failed to decrypt the SSH private key. Enter the passphrase to retry the same operation.';
+    els.sudoPasswordLabel.textContent = 'SSH Key Passphrase';
     els.sudoHint.textContent =
-      'パスフレーズは実行時だけ一時的な ssh-agent に渡し、終了時に破棄します。履歴には残りません。';
-    els.sudoRetryBtn.textContent = 'パスフレーズで再実行';
-    els.sudoPassword.placeholder = 'パスフレーズ';
+      'The passphrase is passed only to a temporary ssh-agent for the run and discarded when it finishes. It is not saved in history.';
+    els.sudoRetryBtn.textContent = 'Retry with Passphrase';
+    els.sudoPassword.placeholder = 'Passphrase';
   } else {
-    els.sudoDialogTitle.textContent = 'SSH パスワードが必要です';
+    els.sudoDialogTitle.textContent = 'SSH Password Required';
     els.sudoLead.textContent =
-      'SSH の認証に失敗しました。パスワードを入力すると、同じ内容で再実行します。';
-    els.sudoPasswordLabel.textContent = 'SSH パスワード（接続ユーザー）';
+      'SSH authentication failed. Enter the password to retry the same operation.';
+    els.sudoPasswordLabel.textContent = 'SSH Password (remote user)';
     els.sudoHint.textContent =
-      'パスワードは実行時だけ一時ファイルに保存し、終了時に削除します。履歴には残りません（sshpass が必要です）。';
-    els.sudoRetryBtn.textContent = 'パスワードで再実行';
-    els.sudoPassword.placeholder = 'パスワード';
+      'The password is stored in a temporary file only for the run and deleted when it finishes. It is not saved in history (requires sshpass).';
+    els.sudoRetryBtn.textContent = 'Retry with Password';
+    els.sudoPassword.placeholder = 'Password';
   }
   els.sudoDialog.showModal();
 }
@@ -1898,7 +2190,7 @@ function handleAuthFailure(
   }
   if (SSHPASS_MISSING_PATTERN.test(logText)) {
     setNotice(
-      'SSH パスワード認証には sshpass が必要です。Playdeck の実行環境に「sudo apt install sshpass」または「bash scripts/setup-sshpass.sh」でインストールしてください。',
+      'SSH password authentication requires sshpass. Install it in the Playdeck environment with "sudo apt install sshpass" or "bash scripts/setup-sshpass.sh".',
     );
     return true;
   }
@@ -1908,25 +2200,25 @@ function handleAuthFailure(
   }
   if (HOSTKEY_CHANGED_PATTERN.test(logText)) {
     setNotice(
-      '接続先のホスト鍵が以前と変わっています（known_hosts の既存エントリと不一致）。ホスト鍵を確認してから known_hosts を更新してください。',
+      'The host key has changed since it was last recorded (does not match the existing known_hosts entry). Verify the host key and update known_hosts.',
     );
     return true;
   }
   if (requiresHostKeyTrust(logText)) {
     setNotice(
-      'ホスト鍵が未登録です。「ホスト」タブの「ホスト鍵」からフィンガープリントを確認して登録してください。',
+      'The host key is not trusted yet. Open "Host Keys" from the Hosts tab, verify the fingerprint, and register it.',
     );
     return true;
   }
   if (KEY_FILE_WARNING_PATTERN.test(logText)) {
     setNotice(
-      'SSH 秘密鍵を読み込めませんでした。「SSH秘密鍵のパス」が正しいか、鍵ファイルが Playdeck の実行ユーザーから読めるか（権限は 600 を推奨）確認してください。',
+      'Could not read the SSH private key. Check that the "SSH private key path" is correct and readable by the user running Playdeck (permissions 600 recommended).',
     );
     return true;
   }
   if (PUBKEY_DENIED_PATTERN.test(logText)) {
     setNotice(
-      'SSH 公開鍵認証に失敗しました。ホスト設定の「SSH秘密鍵のパス」、鍵ファイルの権限（600）、接続ユーザーの ~/.ssh/authorized_keys を確認してください。パスワード認証を許可しているホストは、SSH パスワードでも接続できます。',
+      'SSH public key authentication failed. Check the host\'s "SSH private key path", the key file permissions (600), and the remote user\'s ~/.ssh/authorized_keys. Hosts that allow password authentication can also connect with an SSH password.',
     );
     return true;
   }
@@ -1940,7 +2232,7 @@ async function runPlaybook(
   if (runRunning || !activePlaybook) return;
   if (kind === 'apply' && !options.skipConfirm) {
     const confirmed = window.confirm(
-      `Playbook「${activePlaybook.name}」を実行します。\n対象: ${els.runTargetLabel.textContent}\nよろしいですか？`,
+      `Run Playbook "${activePlaybook.name}"?\nTarget: ${els.runTargetLabel.textContent}\nContinue?`,
     );
     if (!confirmed) return;
   }
@@ -1957,11 +2249,11 @@ async function runPlaybook(
   runToken = token;
 
   els.consoleTitle.textContent = `${RUN_TITLES[kind]}: ${saved.name}`;
-  renderLog(els.consoleOutput, '', '実行を開始しています…');
+  renderLog(els.consoleOutput, '', 'Starting run…');
   els.runSummary.hidden = true;
   setRunNotice('');
   els.applyFromCheckBtn.hidden = true;
-  setBadge(els.consoleBadge, 'running', '実行中…');
+  setBadge(els.consoleBadge, 'running', 'Running…');
   els.runCancelBtn.hidden = false;
   els.runCancelBtn.disabled = false;
   updateRunButtons();
@@ -2009,7 +2301,7 @@ async function runPlaybook(
         runToken = null;
         runId = null;
         runRunning = false;
-        setBadge(els.consoleBadge, 'error', '接続が切れました');
+        setBadge(els.consoleBadge, 'error', 'Connection lost');
         els.runCancelBtn.hidden = true;
         updateRunButtons();
         renderRunSummary(runLogText);
@@ -2021,7 +2313,7 @@ async function runPlaybook(
     runId = null;
     els.runCancelBtn.hidden = true;
     updateRunButtons();
-    setBadge(els.consoleBadge, 'failed', '開始に失敗');
+    setBadge(els.consoleBadge, 'failed', 'Failed to start');
     renderLog(els.consoleOutput, `${errorMessage(error)}\n`, EMPTY_CONSOLE, consoleQuery);
     els.runSummary.hidden = true;
     showPlaybookError(errorMessage(error));
@@ -2043,12 +2335,12 @@ async function cancelRun(): Promise<void> {
 
 async function copyConsoleLog(): Promise<void> {
   if (!runLogText) {
-    showToast('コピーするログがありません', 'error');
+    showToast('No log to copy', 'error');
     return;
   }
   try {
     await navigator.clipboard.writeText(runLogText);
-    showToast('ログをコピーしました');
+    showToast('Log copied');
   } catch {
     const area = document.createElement('textarea');
     area.value = runLogText;
@@ -2056,9 +2348,9 @@ async function copyConsoleLog(): Promise<void> {
     area.select();
     try {
       document.execCommand('copy');
-      showToast('ログをコピーしました');
+      showToast('Log copied');
     } catch {
-      showToast('コピーできませんでした', 'error');
+      showToast('Could not copy', 'error');
     }
     area.remove();
   }
@@ -2066,7 +2358,7 @@ async function copyConsoleLog(): Promise<void> {
 
 function downloadConsoleLog(): void {
   if (!runLogText) {
-    showToast('保存するログがありません', 'error');
+    showToast('No log to save', 'error');
     return;
   }
   const blob = new Blob([runLogText], { type: 'text/plain;charset=utf-8' });
@@ -2095,7 +2387,7 @@ async function loadHistory(): Promise<void> {
 
 function renderHistory(): void {
   if (history.length === 0) {
-    els.historyList.innerHTML = '<div class="history-empty">まだ実行履歴はありません。</div>';
+    els.historyList.innerHTML = '<div class="history-empty">No run history yet.</div>';
     return;
   }
   const query = historyQuery.trim().toLowerCase();
@@ -2107,7 +2399,7 @@ function renderHistory(): void {
     return text.includes(query);
   });
   if (filtered.length === 0) {
-    els.historyList.innerHTML = '<div class="history-empty">該当する履歴がありません。</div>';
+    els.historyList.innerHTML = '<div class="history-empty">No matching runs.</div>';
     return;
   }
   els.historyList.innerHTML = filtered
@@ -2126,7 +2418,7 @@ function renderHistory(): void {
 
 async function showHistoryEntry(id: string): Promise<void> {
   if (runRunning) {
-    showToast('実行中は履歴を開けません', 'error');
+    showToast('Cannot open history while a run is in progress', 'error');
     return;
   }
   try {
@@ -2134,9 +2426,9 @@ async function showHistoryEntry(id: string): Promise<void> {
     runLogText = entry.output.map((chunk) => chunk.text).join('');
     els.applyFromCheckBtn.hidden = true;
     setRunNotice('');
-    renderLog(els.consoleOutput, runLogText, 'ログがありません', consoleQuery);
+    renderLog(els.consoleOutput, runLogText, 'No log', consoleQuery);
     renderRunSummary(runLogText);
-    els.consoleTitle.textContent = `履歴: ${entry.title}（${KIND_LABELS[entry.kind] ?? entry.kind}）`;
+    els.consoleTitle.textContent = `History: ${entry.title} (${KIND_LABELS[entry.kind] ?? entry.kind})`;
     setBadge(els.consoleBadge, entry.status, badgeLabel(entry.status, entry.durationMs));
   } catch (error) {
     showToast(errorMessage(error), 'error');
@@ -2169,7 +2461,7 @@ async function saveGroupVars(): Promise<void> {
     els.groupVarsDialog.close();
     editingGroupName = null;
     renderInventory();
-    showToast(`グループ「${name}」の変数を保存しました`);
+    showToast(`Saved variables for group "${name}"`);
   } catch (error) {
     els.groupVarsError.textContent = errorMessage(error);
     els.groupVarsError.hidden = false;
@@ -2198,18 +2490,18 @@ function renderHostKeyItem(
   const isPreferred = key.id === preferredId;
   const control = key.trusted
     ? ''
-    : `<input type="checkbox" class="hostkey-check" data-hostkey-check="${escapeHtml(key.id)}"${checkedByDefault ? ' checked' : ''} aria-label="${escapeHtml(key.type)} を登録" />`;
+    : `<input type="checkbox" class="hostkey-check" data-hostkey-check="${escapeHtml(key.id)}"${checkedByDefault ? ' checked' : ''} aria-label="Register ${escapeHtml(key.type)}" />`;
   const removeBtn = key.trusted
-    ? `<div class="hostkey-item-actions"><button type="button" class="btn tiny secondary danger-ghost" data-hostkey-remove="${escapeHtml(key.id)}">削除</button></div>`
+    ? `<div class="hostkey-item-actions"><button type="button" class="btn tiny secondary danger-ghost" data-hostkey-remove="${escapeHtml(key.id)}">Delete</button></div>`
     : '';
   return `<div class="hostkey-item${key.trusted ? ' is-trusted' : ''}">
     <div class="hostkey-head">
       <label class="hostkey-label">
         ${control}
         <span class="hostkey-type">${escapeHtml(key.type)}</span>
-        ${isPreferred ? '<span class="hostkey-rec">推奨</span>' : ''}
+        ${isPreferred ? '<span class="hostkey-rec">Recommended</span>' : ''}
       </label>
-      ${key.trusted ? '<span class="hostkey-state trusted">登録済み</span>' : '<span class="hostkey-state untrusted">未登録</span>'}
+      ${key.trusted ? '<span class="hostkey-state trusted">Registered</span>' : '<span class="hostkey-state untrusted">Not registered</span>'}
     </div>
     <div class="hostkey-fp">${escapeHtml(key.fingerprint)}</div>
     ${removeBtn}
@@ -2220,23 +2512,23 @@ function syncHostkeyTrustButton(): void {
   const boxes = Array.from(els.hostkeyList.querySelectorAll<HTMLInputElement>('.hostkey-check'));
   if (boxes.length === 0) {
     els.hostkeyTrustBtn.disabled = true;
-    els.hostkeyTrustBtn.textContent = '登録済み';
+    els.hostkeyTrustBtn.textContent = 'Registered';
     return;
   }
   const selected = boxes.filter((box) => box.checked).length;
   els.hostkeyTrustBtn.disabled = selected === 0;
   els.hostkeyTrustBtn.textContent =
-    selected === 0 ? '登録する鍵を選択してください' : `選択した鍵を登録（${selected}件）`;
+    selected === 0 ? 'Choose a key to register' : `Register selected keys (${selected})`;
 }
 
 function renderKnownHostScan(scan: KnownHostScan): void {
-  els.hostkeyTitle.textContent = `ホスト鍵の確認: ${scan.host}`;
+  els.hostkeyTitle.textContent = `Host Key Verification: ${scan.host}`;
   els.hostkeyTarget.textContent = `${scan.address}:${scan.port}`;
   els.hostkeyError.hidden = true;
   if (scan.keys.length === 0) {
-    els.hostkeyList.innerHTML = '<p class="hint">ホスト鍵を取得できませんでした。</p>';
+    els.hostkeyList.innerHTML = '<p class="hint">Could not fetch host keys.</p>';
     els.hostkeyTrustBtn.disabled = true;
-    els.hostkeyTrustBtn.textContent = '登録できません';
+    els.hostkeyTrustBtn.textContent = 'Cannot register';
     return;
   }
   const sorted = [...scan.keys].sort(
@@ -2256,7 +2548,7 @@ function renderKnownHostScan(scan: KnownHostScan): void {
     .join('');
   const hiddenHtml = hidden.length
     ? `<details class="hostkey-more">
-        <summary>ほかの鍵を表示（${hidden.length}件）</summary>
+        <summary>Show other keys (${hidden.length})</summary>
         <div class="hostkey-more-list">${hidden
           .map((key) => renderHostKeyItem(key, scan.preferredId, false))
           .join('')}</div>
@@ -2268,12 +2560,12 @@ function renderKnownHostScan(scan: KnownHostScan): void {
 
 async function openKnownHostDialog(hostName: string): Promise<void> {
   knownHostDialogHost = hostName;
-  els.hostkeyTitle.textContent = `ホスト鍵の確認: ${hostName}`;
+  els.hostkeyTitle.textContent = `Host Key Verification: ${hostName}`;
   els.hostkeyTarget.textContent = '';
-  els.hostkeyList.innerHTML = '<p class="hint">ホストから鍵を取得しています…</p>';
+  els.hostkeyList.innerHTML = '<p class="hint">Fetching host keys…</p>';
   els.hostkeyError.hidden = true;
   els.hostkeyTrustBtn.disabled = true;
-  els.hostkeyTrustBtn.textContent = '確認中…';
+  els.hostkeyTrustBtn.textContent = 'Checking…';
   if (!els.hostkeyDialog.open) els.hostkeyDialog.showModal();
   try {
     const scan = await api<KnownHostScan>(`/api/hosts/${encodeURIComponent(hostName)}/known-host`);
@@ -2285,7 +2577,7 @@ async function openKnownHostDialog(hostName: string): Promise<void> {
     els.hostkeyError.textContent = errorMessage(error);
     els.hostkeyError.hidden = false;
     els.hostkeyTrustBtn.disabled = true;
-    els.hostkeyTrustBtn.textContent = '登録できません';
+    els.hostkeyTrustBtn.textContent = 'Cannot register';
   }
 }
 
@@ -2308,8 +2600,8 @@ async function trustKnownHosts(): Promise<void> {
     renderKnownHostScan(scan);
     showToast(
       keys.length === 1
-        ? 'ホスト鍵を ~/.ssh/known_hosts に登録しました'
-        : `ホスト鍵 ${keys.length}件を ~/.ssh/known_hosts に登録しました`,
+        ? 'Host key registered in ~/.ssh/known_hosts'
+        : `Registered ${keys.length} host keys in ~/.ssh/known_hosts`,
     );
     els.hostkeyDialog.close();
     knownHostDialogHost = null;
@@ -2336,7 +2628,7 @@ async function removeKnownHostKey(keyId: string): Promise<void> {
     );
     if (knownHostDialogHost !== hostName) return;
     renderKnownHostScan(scan);
-    showToast('ホスト鍵を ~/.ssh/known_hosts から削除しました');
+    showToast('Host key removed from ~/.ssh/known_hosts');
   } catch (error) {
     if (knownHostDialogHost !== hostName) return;
     els.hostkeyError.textContent = errorMessage(error);
@@ -2371,7 +2663,7 @@ async function submitInventoryImport(event: Event): Promise<void> {
   els.inventoryImportError.hidden = true;
   const content = els.inventoryImportText.value.trim();
   if (!content) {
-    showInventoryImportError('インベントリの内容を入力するか、ファイルを選択してください');
+    showInventoryImportError('Paste inventory content or choose a file');
     return;
   }
   els.inventoryImportSubmit.disabled = true;
@@ -2383,7 +2675,7 @@ async function submitInventoryImport(event: Event): Promise<void> {
     inventory = result.inventory;
     els.inventoryImportDialog.close();
     renderInventory();
-    showToast(`インポートしました（グループ ${result.imported.groups} / ホスト ${result.imported.hosts}）`);
+    showToast(`Imported (${result.imported.groups} groups / ${result.imported.hosts} hosts)`);
   } catch (error) {
     showInventoryImportError(errorMessage(error));
   } finally {
@@ -2418,7 +2710,7 @@ function syncImportTargetFromYaml(): void {
 
 function renderImportableList(): void {
   if (importablePlaybooks.length === 0) {
-    els.importableList.innerHTML = '<p class="hint">未取り込みのファイルはありません。</p>';
+    els.importableList.innerHTML = '<p class="hint">No unimported files.</p>';
     return;
   }
   els.importableList.innerHTML = importablePlaybooks
@@ -2426,9 +2718,9 @@ function renderImportableList(): void {
       (item) => `<div class="importable-item">
         <span class="importable-info">
           <span class="importable-name">${escapeHtml(item.name)}</span>
-          <span class="importable-meta">${escapeHtml(item.file)}${item.hosts ? ` ・ hosts: ${escapeHtml(item.hosts)}` : ''} ・ ${Math.ceil(item.size / 1024) || 1}KB</span>
+          <span class="importable-meta">${escapeHtml(item.file)}${item.hosts ? ` · hosts: ${escapeHtml(item.hosts)}` : ''} · ${Math.ceil(item.size / 1024) || 1}KB</span>
         </span>
-        <button type="button" class="btn tiny secondary" data-import-file="${escapeHtml(item.file)}">取り込む</button>
+        <button type="button" class="btn tiny secondary" data-import-file="${escapeHtml(item.file)}">Import</button>
       </div>`,
     )
     .join('');
@@ -2452,7 +2744,7 @@ async function openPlaybookImportDialog(): Promise<void> {
   els.importPlaybookFile.value = '';
   els.importPlaybookTarget.innerHTML = inventoryTargetOptionsHtml('all');
   els.importPlaybookTarget.value = 'all';
-  els.importableList.innerHTML = '<p class="hint">読み込み中…</p>';
+  els.importableList.innerHTML = '<p class="hint">Loading…</p>';
   els.playbookImportDialog.showModal();
   await loadImportablePlaybooks();
 }
@@ -2466,7 +2758,7 @@ async function importPlaybookByFile(file: string): Promise<void> {
     els.playbookImportDialog.close();
     await refreshPlaybookList();
     await selectPlaybook(created.id, true);
-    showToast(`Playbook「${created.name}」を取り込みました`);
+    showToast(`Imported Playbook "${created.name}"`);
   } catch (error) {
     showPlaybookImportError(errorMessage(error));
   }
@@ -2478,11 +2770,11 @@ async function submitPlaybookImport(event: Event): Promise<void> {
   const name = els.importPlaybookName.value.trim();
   const yaml = els.importPlaybookYaml.value;
   if (!name) {
-    showPlaybookImportError('Playbook名を入力してください');
+    showPlaybookImportError('Playbook name is required');
     return;
   }
   if (!yaml.trim()) {
-    showPlaybookImportError('YAML を入力するか、ファイルを選択してください');
+    showPlaybookImportError('Enter YAML or choose a file');
     return;
   }
   els.playbookImportSubmit.disabled = true;
@@ -2494,7 +2786,7 @@ async function submitPlaybookImport(event: Event): Promise<void> {
     els.playbookImportDialog.close();
     await refreshPlaybookList();
     await selectPlaybook(created.id, true);
-    showToast(`Playbook「${created.name}」を取り込みました`);
+    showToast(`Imported Playbook "${created.name}"`);
   } catch (error) {
     showPlaybookImportError(errorMessage(error));
   } finally {
@@ -2562,7 +2854,7 @@ function diffLines(oldText: string, newText: string): DiffOp[] {
 
 function renderRevisionsList(): void {
   if (revisions.length === 0) {
-    els.revisionsList.innerHTML = '<p class="hint revisions-empty">まだ履歴はありません（保存するたびに記録されます）。</p>';
+    els.revisionsList.innerHTML = '<p class="hint revisions-empty">No revision history yet (saved on each save).</p>';
     return;
   }
   els.revisionsList.innerHTML = revisions
@@ -2570,7 +2862,7 @@ function renderRevisionsList(): void {
       const active = rev.id === selectedRevisionId;
       return `<button type="button" class="revision-item${active ? ' active' : ''}" data-revision-id="${escapeHtml(rev.id)}">
         <span class="revision-time">${escapeHtml(formatTime(rev.savedAt))}</span>
-        <span class="revision-meta">${rev.taskCount} タスク ・ ${rev.mode === 'builder' ? 'ビルダー' : 'YAML'} ・ ${escapeHtml(rev.target)}</span>
+        <span class="revision-meta">${rev.taskCount} tasks · ${rev.mode === 'builder' ? 'Builder' : 'YAML'} · ${escapeHtml(rev.target)}</span>
       </button>`;
     })
     .join('');
@@ -2578,7 +2870,7 @@ function renderRevisionsList(): void {
 
 function renderRevisionDiff(): void {
   if (!selectedRevision) {
-    els.revisionsDiffTitle.textContent = '版を選択してください';
+    els.revisionsDiffTitle.textContent = 'Select a revision';
     els.revisionsDiff.textContent = '';
     els.revisionsRestoreBtn.disabled = true;
     return;
@@ -2595,9 +2887,9 @@ function renderRevisionDiff(): void {
       return `<span class="diff-line diff-${op.kind}">${prefix} ${escapeHtml(op.text)}</span>`;
     })
     .join('');
-  els.revisionsDiffTitle.textContent = `${escapeHtml(formatTime(selectedRevision.savedAt))} の版への差分（現在 → この版）`;
-  els.revisionsDiffTitle.innerHTML = `${formatTime(selectedRevision.savedAt)} の版への差分（現在 → この版）${changed === 0 ? ' — 差分なし' : ''}`;
-  els.revisionsDiff.innerHTML = html || '<span class="hint">差分はありません</span>';
+  els.revisionsDiffTitle.textContent = `Diff to the revision from ${escapeHtml(formatTime(selectedRevision.savedAt))} (current → this revision)`;
+  els.revisionsDiffTitle.innerHTML = `Diff to the revision from ${formatTime(selectedRevision.savedAt)} (current → this revision)${changed === 0 ? ' — no differences' : ''}`;
+  els.revisionsDiff.innerHTML = html || '<span class="hint">No differences</span>';
   els.revisionsRestoreBtn.disabled = false;
 }
 
@@ -2622,10 +2914,10 @@ async function openRevisionsDialog(): Promise<void> {
   revisions = [];
   selectedRevision = null;
   selectedRevisionId = null;
-  els.revisionsDiffTitle.textContent = '読み込み中…';
+  els.revisionsDiffTitle.textContent = 'Loading…';
   els.revisionsDiff.textContent = '';
   els.revisionsRestoreBtn.disabled = true;
-  els.revisionsList.innerHTML = '<p class="hint revisions-empty">読み込み中…</p>';
+  els.revisionsList.innerHTML = '<p class="hint revisions-empty">Loading…</p>';
   els.revisionsDialog.showModal();
   try {
     const data = await api<{ revisions: PlaybookRevisionSummary[] }>(
@@ -2643,8 +2935,8 @@ async function openRevisionsDialog(): Promise<void> {
 async function restoreSelectedRevision(): Promise<void> {
   if (!activePlaybook || !selectedRevisionId) return;
   const message = isDirty()
-    ? '未保存の変更は破棄され、選択した版に戻します。よろしいですか？'
-    : '選択した版に戻します。よろしいですか？';
+    ? 'Unsaved changes will be discarded and the selected revision will be restored. Continue?'
+    : 'Restore the selected revision?';
   if (!window.confirm(message)) return;
   try {
     const updated = await api<Playbook>(
@@ -2653,7 +2945,7 @@ async function restoreSelectedRevision(): Promise<void> {
     );
     els.revisionsDialog.close();
     await selectPlaybook(updated.id, true);
-    showToast('選択した版に戻しました');
+    showToast('Restored the selected revision');
   } catch (error) {
     showToast(errorMessage(error), 'error');
   }
@@ -2698,7 +2990,7 @@ function bindEvents(): void {
     void (async () => {
       const name = els.groupName.value.trim();
       if (!name) {
-        showGroupError('グループ名を入力してください');
+        showGroupError('Group name is required');
         return;
       }
       try {
@@ -2706,7 +2998,7 @@ function bindEvents(): void {
         els.groupName.value = '';
         hideGroupError();
         renderInventory();
-        showToast(`グループ「${name}」を追加しました`);
+        showToast(`Added group "${name}"`);
       } catch (error) {
         showGroupError(errorMessage(error));
       }
@@ -2728,7 +3020,7 @@ function bindEvents(): void {
     if (deleteButton) {
       const name = deleteButton.dataset.deleteGroup;
       if (!name || deleteButton.disabled) return;
-      if (!window.confirm(`グループ「${name}」を削除しますか？`)) return;
+      if (!window.confirm(`Delete group "${name}"?`)) return;
       void (async () => {
         try {
           inventory = await api<Inventory>(`/api/groups/${encodeURIComponent(name)}`, {
@@ -2737,7 +3029,7 @@ function bindEvents(): void {
           if (selectedGroup === name) selectedGroup = '__all__';
           hideGroupError();
           renderInventory();
-          showToast('グループを削除しました');
+          showToast('Group deleted');
         } catch (error) {
           showGroupError(errorMessage(error));
         }
@@ -2782,7 +3074,7 @@ function bindEvents(): void {
       return;
     }
     if (action === 'delete') {
-      if (!window.confirm(`ホスト「${name}」を削除しますか？`)) return;
+      if (!window.confirm(`Delete host "${name}"?`)) return;
       void (async () => {
         try {
           inventory = await api<Inventory>(`/api/hosts/${encodeURIComponent(name)}`, {
@@ -2792,7 +3084,7 @@ function bindEvents(): void {
             selectedGroup = '__all__';
           }
           renderInventory();
-          showToast(`ホスト「${name}」を削除しました`);
+          showToast(`Deleted host "${name}"`);
         } catch (error) {
           showToast(errorMessage(error), 'error');
         }
@@ -2826,11 +3118,11 @@ function bindEvents(): void {
         vars: els.hostVars.value,
       };
       if (!payload.name) {
-        showHostError('ホスト名を入力してください');
+        showHostError('Host name is required');
         return;
       }
       if (groups.length === 0) {
-        showHostError('グループを1つ以上選択してください');
+        showHostError('Select at least one group');
         return;
       }
       try {
@@ -2841,7 +3133,7 @@ function bindEvents(): void {
         inventory = updated;
         els.hostDialog.close();
         renderInventory();
-        showToast(wasEditing ? 'ホストを更新しました' : 'ホストを追加しました');
+        showToast(wasEditing ? 'Host updated' : 'Host added');
       } catch (error) {
         showHostError(errorMessage(error));
       }
@@ -2904,8 +3196,8 @@ function bindEvents(): void {
     const keyId = button?.dataset.hostkeyRemove;
     if (!button || !keyId || button.disabled) return;
     const type =
-      button.closest('.hostkey-item')?.querySelector('.hostkey-type')?.textContent ?? 'ホスト鍵';
-    if (!window.confirm(`${type} を ~/.ssh/known_hosts から削除しますか？`)) return;
+      button.closest('.hostkey-item')?.querySelector('.hostkey-type')?.textContent ?? 'Host key';
+    if (!window.confirm(`Delete ${type} from ~/.ssh/known_hosts?`)) return;
     void removeKnownHostKey(keyId);
   });
   els.pingCancel.addEventListener('click', () => void cancelPing());
@@ -2993,7 +3285,7 @@ function bindEvents(): void {
           mod = getKnownModule(moduleName);
         }
         if (!mod) {
-          showToast(`モジュール「${moduleName}」の定義を取得できませんでした`, 'error');
+          showToast(`Could not load the definition for module "${moduleName}"`, 'error');
           return;
         }
         if (activePlaybook !== playbook || playbook.mode !== 'builder') return;
@@ -3036,7 +3328,7 @@ function bindEvents(): void {
     event.preventDefault();
     const value = els.sudoPassword.value;
     if (value === '') {
-      showCredentialError(credentialMode === 'sudo' ? 'パスワードを入力してください' : 'パスフレーズを入力してください');
+      showCredentialError(credentialMode === 'passphrase' ? 'Enter the passphrase' : 'Enter the password');
       return;
     }
     const mode = credentialMode;
@@ -3093,10 +3385,11 @@ const IDLE_UPDATE_STATUS: UpdateJobSummary = {
 };
 
 function formatVersion(current: UpdateCheck['current'] | undefined): string {
-  if (!current || !current.short) return '不明';
-  const branch = current.branch ?? 'detached';
-  const subject = current.subject ? ` — ${current.subject}` : '';
-  return `${branch} @ ${current.short}${subject}`;
+  if (!current) return 'Unknown';
+  const parts: string[] = [];
+  if (current.version) parts.push(`v${current.version}`);
+  if (current.short) parts.push(`(${current.short})`);
+  return parts.join(' ') || 'Unknown';
 }
 
 function updateLogText(): string {
@@ -3108,8 +3401,8 @@ function renderUpdateIndicator(): void {
   const available = Boolean(updateCheck && updateCheck.git && updateCheck.behind > 0);
   els.updateBtn.classList.toggle('has-update', available);
   const label = available
-    ? `アップデートがあります（${updateCheck?.behind} 件）`
-    : 'アップデートを確認';
+    ? `Updates available (${updateCheck?.behind})`
+    : 'Check for updates';
   els.updateBtn.setAttribute('aria-label', label);
   els.updateBtn.title = label;
 }
@@ -3127,44 +3420,44 @@ function renderUpdateDialog(): void {
   const jobFailed = updateJob?.status === 'failed';
 
   if (running) {
-    statusText = `更新中: ${updateJob?.step || '準備中'}`;
+    statusText = `Updating: ${updateJob?.step || 'Preparing'}`;
     statusKind = 'warn';
   } else if (jobFailed) {
-    statusText = '更新に失敗しました';
+    statusText = 'Update failed';
     statusKind = 'err';
     message = updateJob?.error ?? '';
     messageKind = 'error';
   } else if (updateJob?.status === 'success' && updateJob.restarting) {
-    statusText = '再起動しています…';
+    statusText = 'Restarting…';
     statusKind = 'warn';
   } else if (updateChecking && !updateCheck) {
-    statusText = '確認中…';
+    statusText = 'Checking…';
   } else if (updateCheckError) {
-    statusText = '確認に失敗しました';
+    statusText = 'Check failed';
     statusKind = 'err';
     message = updateCheckError;
     messageKind = 'error';
   } else if (updateCheck) {
     if (!updateCheck.git) {
-      statusText = 'Git リポジトリではありません';
+      statusText = 'Not a Git repository';
       statusKind = 'warn';
       if (updateCheck.reason) {
         message = updateCheck.reason;
         messageKind = 'warn';
       }
     } else if (updateCheck.error) {
-      statusText = '確認に失敗しました';
+      statusText = 'Check failed';
       statusKind = 'err';
       message = updateCheck.reason ?? updateCheck.error;
       messageKind = 'error';
     } else if (updateCheck.behind === 0) {
-      statusText = '最新です';
+      statusText = 'Up to date';
       statusKind = 'ok';
     } else {
-      statusText = `${updateCheck.behind} 件の更新があります`;
+      statusText = `${updateCheck.behind} updates available`;
       statusKind = 'warn';
       if (updateCheck.dirty.length > 0) {
-        message = `ローカルに未コミットの変更があります: ${updateCheck.dirty.join(', ')}`;
+        message = `Uncommitted local changes: ${updateCheck.dirty.join(', ')}`;
         messageKind = 'error';
       } else if (updateCheck.reason) {
         message = updateCheck.reason;
@@ -3172,7 +3465,7 @@ function renderUpdateDialog(): void {
       }
     }
   } else {
-    statusText = '確認中…';
+    statusText = 'Checking…';
   }
 
   els.updateStatus.textContent = statusText;
@@ -3182,29 +3475,15 @@ function renderUpdateDialog(): void {
   els.updateMessage.textContent = message;
   els.updateMessage.className = `update-message ${messageKind}`.trim();
 
-  const commits = updateCheck?.commits ?? [];
-  if (commits.length > 0 && (updateCheck?.behind ?? 0) > 0) {
-    els.updateCommits.hidden = false;
-    els.updateCommits.innerHTML = commits
-      .map(
-        (commit) =>
-          `<li><code>${escapeHtml(commit.sha)}</code><span>${escapeHtml(commit.subject)}</span><span class="update-commit-meta">${escapeHtml(commit.author)} · ${escapeHtml(formatTime(commit.date))}</span></li>`,
-      )
-      .join('');
-  } else {
-    els.updateCommits.hidden = true;
-    els.updateCommits.innerHTML = '';
-  }
-
   const hasProgress = (updateJob && updateJob.status !== 'idle') || updateLogText() !== '';
   els.updateProgressWrap.hidden = !hasProgress;
   if (hasProgress && updateJob) {
     els.updateStep.textContent = updateJob.step || '';
-    if (updateJob.status === 'running') setBadge(els.updateBadge, 'running', '更新中…');
-    else if (updateJob.status === 'success' && updateJob.restarting) setBadge(els.updateBadge, 'running', '再起動中…');
-    else if (updateJob.status === 'success') setBadge(els.updateBadge, 'success', '完了');
-    else setBadge(els.updateBadge, 'failed', '失敗');
-    renderLog(els.updateLog, updateLogText(), 'ログはまだありません。');
+    if (updateJob.status === 'running') setBadge(els.updateBadge, 'running', 'Updating…');
+    else if (updateJob.status === 'success' && updateJob.restarting) setBadge(els.updateBadge, 'running', 'Restarting…');
+    else if (updateJob.status === 'success') setBadge(els.updateBadge, 'success', 'Done');
+    else setBadge(els.updateBadge, 'failed', 'Failed');
+    renderLog(els.updateLog, updateLogText(), 'No log yet.');
   } else {
     setBadge(els.updateBadge, '', '');
   }
@@ -3214,7 +3493,11 @@ function renderUpdateDialog(): void {
   els.updateRecheckBtn.disabled = busy;
   els.updateCloseBtn.disabled = false;
   els.updateApplyBtn.disabled = !updateCheck?.canUpdate || busy;
-  els.updateApplyBtn.textContent = running ? '更新中…' : restarting ? '再起動中…' : '更新する';
+  els.updateApplyBtn.textContent = running
+    ? 'Updating…'
+    : restarting
+      ? 'Restarting…'
+      : 'Update Now';
 }
 
 async function checkUpdates(): Promise<void> {
@@ -3314,7 +3597,7 @@ function subscribeUpdateStream(): void {
       if (done.restarting) {
         waitForRestart();
       } else {
-        showToast('更新が完了しました。再起動すると反映されます');
+        showToast('Update complete. Restart to apply it.');
         void silentUpdateCheck();
       }
     }
@@ -3333,7 +3616,7 @@ function subscribeUpdateStream(): void {
 function waitForRestart(): void {
   if (restartPolling) return;
   restartPolling = true;
-  els.updateStatus.textContent = '再起動しています…';
+  els.updateStatus.textContent = 'Restarting…';
   let attempts = 0;
   const timer = window.setInterval(() => {
     attempts += 1;
@@ -3351,7 +3634,7 @@ function waitForRestart(): void {
     if (attempts > 120) {
       window.clearInterval(timer);
       restartPolling = false;
-      showToast('再起動の完了を確認できませんでした。ページを再読み込みしてください', 'error');
+      showToast('Could not confirm the restart. Reload the page.', 'error');
     }
   }, 1000);
 }
@@ -3359,14 +3642,14 @@ function waitForRestart(): void {
 async function startWebUpdate(): Promise<void> {
   if (!updateCheck?.canUpdate) return;
   const confirmed = window.confirm(
-    `Playdeck をアップデートします。\n${updateCheck.behind} 件の更新を適用し、サービスを再起動します。よろしいですか？`,
+    `Update Playdeck?\n${updateCheck.behind} updates will be applied and the service restarted. Continue?`,
   );
   if (!confirmed) return;
 
   updateJob = {
     ...IDLE_UPDATE_STATUS,
     status: 'running',
-    step: '準備中',
+    step: 'Preparing',
     startedAt: new Date().toISOString(),
     log: [],
   };
@@ -3381,7 +3664,7 @@ async function startWebUpdate(): Promise<void> {
       updateStream = null;
     }
     if (updateJob) {
-      updateJob = { ...updateJob, status: 'failed', step: '失敗', error: message };
+      updateJob = { ...updateJob, status: 'failed', step: 'Failed', error: message };
     }
     renderUpdateDialog();
     showToast(message, 'error');
@@ -3432,9 +3715,9 @@ async function init(): Promise<void> {
   } catch (error) {
     console.error(error);
     els.setupWarning.hidden = false;
-    els.setupWarning.textContent = 'サーバーに接続できませんでした。アプリが起動しているか確認してください。';
-    renderLog(els.pingOutput, '', 'サーバーに接続できませんでした。');
-    renderLog(els.consoleOutput, '', 'サーバーに接続できませんでした。');
+    els.setupWarning.textContent = 'Could not connect to the server. Check that the app is running.';
+    renderLog(els.pingOutput, '', 'Could not connect to the server.');
+    renderLog(els.consoleOutput, '', 'Could not connect to the server.');
   }
 }
 

@@ -136,6 +136,7 @@ export interface StatusResponse {
 }
 
 export interface VersionInfo {
+  version: string | null;
   branch: string | null;
   sha: string | null;
   short: string | null;
@@ -143,18 +144,10 @@ export interface VersionInfo {
   date: string | null;
 }
 
-export interface UpdateCommit {
-  sha: string;
-  subject: string;
-  author: string;
-  date: string;
-}
-
 export interface UpdateCheck {
   git: boolean;
   current: VersionInfo;
   behind: number;
-  commits: UpdateCommit[];
   dirty: string[];
   checkedAt: string;
   canUpdate: boolean;

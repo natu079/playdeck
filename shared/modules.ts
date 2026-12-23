@@ -60,15 +60,15 @@ export function fieldDefault(field: ModuleField): ParamValue {
 }
 
 const MODULE_CAUTIONS: Record<string, string> = {
-  'ansible.builtin.command': '冪等ではありません（毎回 changed になりやすく、--check でも内容を確認しにくい）',
-  'ansible.builtin.shell': '冪等ではありません（毎回 changed になりやすく、--check でも内容を確認しにくい）',
-  'ansible.builtin.raw': '低レベル実行で冪等性の制御がありません',
-  'ansible.builtin.script': 'スクリプトを毎回実行します（冪等性に注意）',
-  'ansible.builtin.reboot': 'ホストを再起動します（接続が一時的に切れます）',
-  'ansible.builtin.meta': '実行フローを制御します（end_play など）',
-  'ansible.builtin.fail': '意図的に失敗させます',
-  'ansible.builtin.pause': '実行を一時停止します',
-  'ansible.builtin.wait_for': '条件待ちで時間がかかる場合があります',
+  'ansible.builtin.command': 'Not idempotent (often reports changed every time; hard to verify with --check)',
+  'ansible.builtin.shell': 'Not idempotent (often reports changed every time; hard to verify with --check)',
+  'ansible.builtin.raw': 'Low-level execution with no idempotency control',
+  'ansible.builtin.script': 'Runs the script every time (watch for idempotency)',
+  'ansible.builtin.reboot': 'Reboots the host (the connection drops temporarily)',
+  'ansible.builtin.meta': 'Controls the play execution flow (e.g. end_play)',
+  'ansible.builtin.fail': 'Intentionally fails the task',
+  'ansible.builtin.pause': 'Pauses execution',
+  'ansible.builtin.wait_for': 'Waiting for a condition may take a while',
 };
 
 export function moduleCaution(name: string): string | undefined {

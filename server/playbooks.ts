@@ -33,7 +33,7 @@ async function loadPlaybooks(): Promise<Playbook[]> {
     if (Array.isArray(parsed)) return parsed as Playbook[];
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      console.warn('[playbooks] playbooks.json を読み込めませんでした:', error);
+      console.warn('[playbooks] Failed to load playbooks.json:', error);
     }
   }
   return [];
@@ -77,7 +77,7 @@ export async function listPlaybooks(): Promise<PlaybookSummary[]> {
 export async function getPlaybook(id: string): Promise<Playbook> {
   const entries = await loadPlaybooks();
   const playbook = entries.find((entry) => entry.id === id);
-  if (!playbook) throw new InputError('Playbook が見つかりません');
+  if (!playbook) throw new InputError('Playbook not found');
   return playbook;
 }
 
@@ -94,7 +94,7 @@ async function loadRevisionMap(): Promise<RevisionMap> {
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      console.warn('[revisions] revisions.json を読み込めませんでした:', error);
+      console.warn('[revisions] Failed to load revisions.json:', error);
     }
   }
   return {};
@@ -164,7 +164,7 @@ async function pushRevision(playbook: Playbook): Promise<void> {
 
 export async function listRevisions(id: string): Promise<PlaybookRevisionSummary[]> {
   const entries = await loadPlaybooks();
-  if (!entries.some((entry) => entry.id === id)) throw new InputError('Playbook が見つかりません');
+  if (!entries.some((entry) => entry.id === id)) throw new InputError('Playbook not found');
   const map = await loadRevisionMap();
   const list = map[id] ?? [];
   return list
@@ -176,7 +176,7 @@ export async function listRevisions(id: string): Promise<PlaybookRevisionSummary
 export async function getRevision(id: string, revisionId: string): Promise<PlaybookRevision> {
   const map = await loadRevisionMap();
   const revision = (map[id] ?? []).find((item) => item.id === revisionId);
-  if (!revision) throw new InputError('履歴が見つかりません');
+  if (!revision) throw new InputError('Revision not found');
   return revision;
 }
 
@@ -262,15 +262,15 @@ async function registerImportedPlaybook(input: { name: string; target: string; y
   const entries = await loadPlaybooks();
   const inventory = await getInventory();
   const name = input.name.trim();
-  if (!name) throw new InputError('Playbook名を入力してください');
+  if (!name) throw new InputError('Playbook name is required');
   if (!isValidPlaybookName(name)) {
-    throw new InputError('Playbook名は半角英数字と _ - で入力してください（64文字まで）');
+    throw new InputError('Playbook name must use letters, numbers, _ and - (max 64 characters)');
   }
   if (entries.some((entry) => entry.name === name)) {
-    throw new InputError(`Playbook名「${name}」は既に使われています`);
+    throw new InputError(`Playbook name "${name}" is already in use`);
   }
-  if (input.yaml.length > 512 * 1024) throw new InputError('YAML が大きすぎます');
-  if (input.yaml.trim() === '') throw new InputError('YAML を入力してください');
+  if (input.yaml.length > 512 * 1024) throw new InputError('YAML is too large');
+  if (input.yaml.trim() === '') throw new InputError('Enter YAML');
   const yaml = input.yaml.endsWith('\n') ? input.yaml : `${input.yaml}\n`;
   const now = new Date().toISOString();
   const playbook: Playbook = {
@@ -291,13 +291,13 @@ async function registerImportedPlaybook(input: { name: string; target: string; y
 }
 
 export async function importPlaybookFile(file: unknown): Promise<Playbook> {
-  if (typeof file !== 'string' || file.trim() === '') throw new InputError('ファイル名が指定されていません');
+  if (typeof file !== 'string' || file.trim() === '') throw new InputError('File name is not specified');
   const fileName = basename(file.trim());
   const name = fileName.replace(/\.ya?ml$/i, '');
-  if (!isValidPlaybookName(name)) throw new InputError('ファイル名を Playbook名として使えません');
+  if (!isValidPlaybookName(name)) throw new InputError('This file name cannot be used as a Playbook name');
   const importable = await listImportablePlaybooks();
   if (!importable.some((item) => item.file === fileName)) {
-    throw new InputError('取り込めるファイルが見つかりません（既に取り込み済みか、ファイルがありません）');
+    throw new InputError('No importable file found (already imported or missing)');
   }
   const yaml = await readFile(join(PLAYBOOKS_DIR, fileName), 'utf8');
   return registerImportedPlaybook({
@@ -308,7 +308,7 @@ export async function importPlaybookFile(file: unknown): Promise<Playbook> {
 }
 
 export async function importPlaybookContent(input: unknown): Promise<Playbook> {
-  if (!input || typeof input !== 'object') throw new InputError('入力が不正です');
+  if (!input || typeof input !== 'object') throw new InputError('Invalid input');
   const body = input as Record<string, unknown>;
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const yaml = typeof body.yaml === 'string' ? body.yaml : '';
@@ -330,10 +330,10 @@ export async function createPlaybook(input?: unknown): Promise<Playbook> {
   let name = requestedName;
   if (name) {
     if (!isValidPlaybookName(name)) {
-      throw new InputError('Playbook名は半角英数字と _ - で入力してください（64文字まで）');
+      throw new InputError('Playbook name must use letters, numbers, _ and - (max 64 characters)');
     }
     if (entries.some((entry) => entry.name === name)) {
-      throw new InputError(`Playbook名「${name}」は既に使われています`);
+      throw new InputError(`Playbook name "${name}" is already in use`);
     }
   } else {
     let index = 1;
@@ -373,17 +373,17 @@ function sanitizeTasks(
   strict: boolean,
 ): PlaybookTask[] {
   if (raw === undefined) return [];
-  if (!Array.isArray(raw)) throw new InputError('タスクの形式が不正です');
+  if (!Array.isArray(raw)) throw new InputError('Invalid task format');
 
   const tasks: PlaybookTask[] = [];
   for (const item of raw) {
-    if (!item || typeof item !== 'object') throw new InputError('タスクの形式が不正です');
+    if (!item || typeof item !== 'object') throw new InputError('Invalid task format');
     const input = item as Record<string, unknown>;
     const moduleName = typeof input.module === 'string' ? input.module : '';
     const mod = defs[moduleName];
     if (!mod && strict) {
       throw new InputError(
-        `未対応または未インストールのモジュールです: ${moduleName || '(不明)'}`,
+        `Unsupported or uninstalled module: ${moduleName || '(unknown)'}`,
       );
     }
 
@@ -463,20 +463,20 @@ function sanitizeTasks(
 }
 
 export async function updatePlaybook(id: string, input: unknown): Promise<Playbook> {
-  if (!input || typeof input !== 'object') throw new InputError('入力が不正です');
+  if (!input || typeof input !== 'object') throw new InputError('Invalid input');
   const body = input as Record<string, unknown>;
   const entries = await loadPlaybooks();
   const index = entries.findIndex((entry) => entry.id === id);
-  if (index < 0) throw new InputError('Playbook が見つかりません');
+  if (index < 0) throw new InputError('Playbook not found');
   const current = entries[index];
 
   const name = typeof body.name === 'string' ? body.name.trim() : '';
-  if (!name) throw new InputError('Playbook名を入力してください');
+  if (!name) throw new InputError('Playbook name is required');
   if (!isValidPlaybookName(name)) {
-    throw new InputError('Playbook名は半角英数字と _ - で入力してください（64文字まで）');
+    throw new InputError('Playbook name must use letters, numbers, _ and - (max 64 characters)');
   }
   if (entries.some((entry) => entry.id !== id && entry.name === name)) {
-    throw new InputError(`Playbook名「${name}」は既に使われています`);
+    throw new InputError(`Playbook name "${name}" is already in use`);
   }
 
   const target = typeof body.target === 'string' ? body.target.trim() : '';
@@ -486,12 +486,12 @@ export async function updatePlaybook(id: string, input: unknown): Promise<Playbo
     inventory.groups.some((group) => group.name === target) ||
     inventory.hosts.some((host) => host.name === target);
   if (!targetExists) {
-    throw new InputError('対象（グループまたはホスト）が存在しません');
+    throw new InputError('Target (group or host) does not exist');
   }
 
   const become = body.become === true;
   const mode = body.mode === 'yaml' ? 'yaml' : body.mode === 'builder' ? 'builder' : null;
-  if (!mode) throw new InputError('編集モードが不正です');
+  if (!mode) throw new InputError('Invalid edit mode');
 
   let defs: Record<string, ModuleDef> = {};
   if (mode === 'builder' && Array.isArray(body.tasks)) {
@@ -509,7 +509,7 @@ export async function updatePlaybook(id: string, input: unknown): Promise<Playbo
       const errors = validateTask(task, defs[task.module]);
       if (errors.length > 0) {
         throw new InputError(
-          `タスク ${taskIndex + 1}（${task.name.trim() || task.module}）: ${errors.join(' / ')}`,
+          `Task ${taskIndex + 1} (${task.name.trim() || task.module}): ${errors.join(' / ')}`,
         );
       }
     });
@@ -522,8 +522,8 @@ export async function updatePlaybook(id: string, input: unknown): Promise<Playbo
       (moduleName) => defs[moduleName],
     );
   } else {
-    if (typeof body.yaml !== 'string') throw new InputError('YAML を入力してください');
-    if (body.yaml.length > 512 * 1024) throw new InputError('YAML が大きすぎます');
+    if (typeof body.yaml !== 'string') throw new InputError('Enter YAML');
+    if (body.yaml.length > 512 * 1024) throw new InputError('YAML is too large');
     yaml = body.yaml.endsWith('\n') ? body.yaml : `${body.yaml}\n`;
   }
 
@@ -553,7 +553,7 @@ export async function updatePlaybook(id: string, input: unknown): Promise<Playbo
 export async function deletePlaybook(id: string): Promise<void> {
   const entries = await loadPlaybooks();
   const index = entries.findIndex((entry) => entry.id === id);
-  if (index < 0) throw new InputError('Playbook が見つかりません');
+  if (index < 0) throw new InputError('Playbook not found');
   const [removed] = entries.splice(index, 1);
   await unlink(playbookPath(removed.name)).catch(() => {});
   await savePlaybooks(entries);

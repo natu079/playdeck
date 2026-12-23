@@ -82,7 +82,7 @@ function hostPatterns(address: string, port: number): Set<string> {
 
 async function scanRawLines(host: InventoryHost): Promise<{ parsed: ParsedScanLine[]; address: string; port: number }> {
   if (host.connection !== 'ssh') {
-    throw new InputError('ローカル接続のホストにはホスト鍵がありません');
+    throw new InputError('Local connection hosts do not have host keys');
   }
   const address = host.address || host.name;
   const port = host.port || 22;
@@ -98,7 +98,7 @@ async function scanRawLines(host: InventoryHost): Promise<{ parsed: ParsedScanLi
       .filter(Boolean)
       .slice(-2)
       .join(' / ');
-    throw new InputError(`ホスト鍵を取得できませんでした${reason ? `: ${reason}` : ''}`);
+    throw new InputError(`Could not fetch host keys${reason ? `: ${reason}` : ''}`);
   }
   return { parsed, address, port };
 }
@@ -111,7 +111,7 @@ async function computeKeys(parsed: ParsedScanLine[]): Promise<KnownHostKey[]> {
     `${parsed.map((item) => `${item.hostField} ${item.type} ${item.key}`).join('\n')}\n`,
   );
   if (fingerprint.code !== 0) {
-    throw new InputError(`ホスト鍵のフィンガープリントを計算できませんでした: ${fingerprint.stderr.trim()}`);
+    throw new InputError(`Could not calculate host key fingerprints: ${fingerprint.stderr.trim()}`);
   }
   const lines = fingerprint.stdout
     .split('\n')
@@ -179,11 +179,11 @@ export async function trustHostKeys(
     wantedIds = new Set(selectedIds);
   }
   if (wantedIds.size === 0) {
-    throw new InputError('登録するホスト鍵を選択してください');
+    throw new InputError('Select a host key to register');
   }
   for (const id of wantedIds) {
     if (!knownIds.has(id)) {
-      throw new InputError('選択されたホスト鍵が接続先の鍵と一致しません');
+      throw new InputError('The selected host key does not match the remote host');
     }
   }
 
@@ -214,11 +214,11 @@ export async function trustHostKeys(
 
 export async function removeHostKeys(host: InventoryHost, keyIds: string[]): Promise<KnownHostScan> {
   if (host.connection !== 'ssh') {
-    throw new InputError('ローカル接続のホストにはホスト鍵がありません');
+    throw new InputError('Local connection hosts do not have host keys');
   }
   const wantedIds = new Set(keyIds.map((id) => id.trim()).filter(Boolean));
   if (wantedIds.size === 0) {
-    throw new InputError('削除するホスト鍵を選択してください');
+    throw new InputError('Select a host key to remove');
   }
   const address = host.address || host.name;
   const port = host.port || 22;
@@ -228,7 +228,7 @@ export async function removeHostKeys(host: InventoryHost, keyIds: string[]): Pro
   try {
     raw = await readFile(path, 'utf8');
   } catch {
-    throw new InputError('known_hosts に対象のホスト鍵が見つかりません');
+    throw new InputError('Host key not found in known_hosts');
   }
 
   let removed = 0;
@@ -248,7 +248,7 @@ export async function removeHostKeys(host: InventoryHost, keyIds: string[]): Pro
   }
   if (removed === 0) {
     throw new InputError(
-      'known_hosts に対象のホスト鍵が見つかりません（ハッシュ形式のエントリは ssh-keygen -R で削除してください）',
+      'Host key not found in known_hosts (remove hashed entries with ssh-keygen -R)',
     );
   }
   let next = kept.join('\n');

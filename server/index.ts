@@ -65,7 +65,7 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   for await (const chunk of req) {
     const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer);
     size += buffer.length;
-    if (size > 2 * 1024 * 1024) throw new InputError('リクエストが大きすぎます');
+    if (size > 2 * 1024 * 1024) throw new InputError('Request is too large');
     chunks.push(buffer);
   }
   if (chunks.length === 0) return {};
@@ -73,7 +73,7 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   try {
     return JSON.parse(raw);
   } catch {
-    throw new InputError('JSON の形式が不正です');
+    throw new InputError('Invalid JSON');
   }
 }
 
@@ -81,7 +81,7 @@ function decodeParam(value: string): string {
   try {
     return decodeURIComponent(value);
   } catch {
-    throw new InputError('URL が不正です');
+    throw new InputError('Invalid URL');
   }
 }
 
@@ -131,7 +131,7 @@ async function serveStatic(urlPath: string, res: ServerResponse): Promise<void> 
     } catch {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end(
-        'dist がありません。開発時は http://127.0.0.1:5180 を開くか、npm run build を実行してから npm start してください。',
+        'dist is missing. During development open http://127.0.0.1:5180, or run npm run build then npm start.',
       );
       return;
     }
@@ -182,11 +182,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     }
     if (method === 'POST' && path === '/api/modules/batch') {
       const body = await readJsonBody(req);
-      if (!body || typeof body !== 'object') throw new InputError('リクエストが不正です');
+      if (!body || typeof body !== 'object') throw new InputError('Invalid request');
       const rawNames = (body as Record<string, unknown>).names;
-      if (!Array.isArray(rawNames)) throw new InputError('names は配列で指定してください');
+      if (!Array.isArray(rawNames)) throw new InputError('names must be an array');
       const names = rawNames.filter((item): item is string => typeof item === 'string');
-      if (names.length > 200) throw new InputError('一度に取得できるモジュールは 200 件までです');
+      if (names.length > 200) throw new InputError('At most 200 modules can be fetched at once');
       sendJson(res, 200, { modules: await getModuleDefs(names) });
       return;
     }
@@ -199,7 +199,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
     if (method === 'POST' && path === '/api/inventory/import') {
       const body = await readJsonBody(req);
-      if (!body || typeof body !== 'object') throw new InputError('リクエストが不正です');
+      if (!body || typeof body !== 'object') throw new InputError('Invalid request');
       const input = body as Record<string, unknown>;
       sendJson(res, 200, await importInventory(input.content, input.replace === true));
       return;
@@ -219,7 +219,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const using = await findPlaybooksUsingTarget(groupName);
       if (using.length > 0) {
         throw new InputError(
-          `グループ「${groupName}」は Playbook「${using.join(', ')}」で使われているため削除できません`,
+          `Cannot delete group "${groupName}" because it is used by Playbook ${using.join(', ')}`,
         );
       }
       sendJson(res, 200, await deleteGroup(groupName));
@@ -235,7 +235,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const hostName = decodeParam(knownHostMatch[1]);
       const inventory = await getInventory();
       const host = findHost(inventory, hostName);
-      if (!host) throw new InputError('ホストが見つかりません');
+      if (!host) throw new InputError('Host not found');
       if (method === 'GET') {
         sendJson(res, 200, await scanHostKeys(host));
         return;
@@ -248,7 +248,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           rawKeys !== undefined &&
           (!Array.isArray(rawKeys) || rawKeys.some((key) => typeof key !== 'string'))
         ) {
-          throw new InputError('keys は文字列の配列で指定してください');
+          throw new InputError('keys must be an array of strings');
         }
         const keyIds =
           rawKeys === undefined ? undefined : (rawKeys as string[]).map((key) => key.trim()).filter(Boolean);
@@ -281,7 +281,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const using = await findPlaybooksUsingTarget(hostName);
       if (using.length > 0) {
         throw new InputError(
-          `ホスト「${hostName}」は Playbook「${using.join(', ')}」の対象に使われているため削除できません`,
+          `Cannot delete host "${hostName}" because it is targeted by Playbook ${using.join(', ')}`,
         );
       }
       sendJson(res, 200, await deleteHost(hostName));
@@ -303,7 +303,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     }
     if (method === 'POST' && path === '/api/playbooks/import') {
       const body = await readJsonBody(req);
-      if (!body || typeof body !== 'object') throw new InputError('リクエストが不正です');
+      if (!body || typeof body !== 'object') throw new InputError('Invalid request');
       const input = body as Record<string, unknown>;
       const playbook =
         typeof input.file === 'string'
@@ -363,14 +363,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const streamMatch = path.match(/^\/api\/runs\/([^/]+)\/stream$/);
     if (method === 'GET' && streamMatch) {
       const ok = streamRun(decodeParam(streamMatch[1]), req, res);
-      if (!ok) sendJson(res, 404, { error: '実行が見つかりません' });
+      if (!ok) sendJson(res, 404, { error: 'Run not found' });
       return;
     }
     const cancelMatch = path.match(/^\/api\/runs\/([^/]+)\/cancel$/);
     if (method === 'POST' && cancelMatch) {
       const ok = cancelRun(decodeParam(cancelMatch[1]));
       if (ok) sendJson(res, 200, { ok: true });
-      else sendJson(res, 409, { error: '実行中ではありません' });
+      else sendJson(res, 409, { error: 'Run is not active' });
       return;
     }
 
@@ -383,14 +383,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (method === 'GET' && historyMatch) {
       const entry = await readHistoryEntry(decodeParam(historyMatch[1]));
       if (!entry) {
-        sendJson(res, 404, { error: '履歴が見つかりません' });
+        sendJson(res, 404, { error: 'History entry not found' });
         return;
       }
       sendJson(res, 200, entry);
       return;
     }
 
-    sendJson(res, 404, { error: 'API が見つかりません' });
+    sendJson(res, 404, { error: 'API not found' });
     return;
   }
 
@@ -416,7 +416,7 @@ const server = createServer((req, res) => {
       return;
     }
     console.error('[server]', error);
-    sendJson(res, 500, { error: 'サーバー内部でエラーが発生しました' });
+    sendJson(res, 500, { error: 'Internal server error' });
   });
 });
 

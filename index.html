@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Playdeck</title>
+    <title>Ansible Playdeck</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script>
       (function () {
@@ -37,22 +37,22 @@
             </svg>
           </div>
           <div>
-            <h1>Playdeck</h1>
+            <h1>Ansible Playdeck</h1>
           </div>
         </div>
         <div class="topbar-right">
-          <nav class="tabs" aria-label="画面切り替え">
-            <button type="button" id="tab-hosts" class="tab active" data-tab="hosts">ホスト</button>
-            <button type="button" id="tab-playbooks" class="tab" data-tab="playbooks">Playbook</button>
+          <nav class="tabs" aria-label="Switch view">
+            <button type="button" id="tab-hosts" class="tab active" data-tab="hosts">Hosts</button>
+            <button type="button" id="tab-playbooks" class="tab" data-tab="playbooks">Playbooks</button>
           </nav>
-          <div id="ansible-status" class="status-pill">確認中…</div>
-          <button type="button" id="update-btn" class="theme-toggle update-btn" aria-label="アップデートを確認" title="アップデートを確認">
+          <div id="ansible-status" class="status-pill">Checking…</div>
+          <button type="button" id="update-btn" class="theme-toggle update-btn" aria-label="Check for updates" title="Check for updates">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12a9 9 0 1 1-2.64-6.36" />
               <polyline points="21 3 21 9 15 9" />
             </svg>
           </button>
-          <button type="button" id="theme-toggle" class="theme-toggle" aria-label="ダークモードに切り替える" title="ダークモードに切り替える">
+          <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Switch to dark mode" title="Switch to dark mode">
             <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
             </svg>
@@ -68,38 +68,38 @@
 
       <section id="view-hosts" class="view">
         <div class="view-head">
-          <h2>ホスト</h2>
+          <h2>Hosts</h2>
           <div class="view-actions">
-            <button type="button" id="import-inventory-btn" class="btn secondary">インポート</button>
-            <button type="button" id="add-host-btn" class="btn primary">+ ホストを追加</button>
+            <button type="button" id="import-inventory-btn" class="btn secondary">Import</button>
+            <button type="button" id="add-host-btn" class="btn primary">+ Add Host</button>
           </div>
         </div>
 
         <div class="hosts-grid">
           <aside class="card groups-card">
             <div class="card-head">
-              <h3>グループ</h3>
+              <h3>Groups</h3>
               <span id="group-total" class="muted"></span>
             </div>
             <div id="group-list" class="group-list"></div>
             <form id="group-form" class="group-form" autocomplete="off">
-              <input id="group-name" type="text" placeholder="例: web" spellcheck="false" />
-              <button type="submit" class="btn secondary tiny">追加</button>
+              <input id="group-name" type="text" placeholder="e.g. web" spellcheck="false" />
+              <button type="submit" class="btn secondary tiny">Add</button>
             </form>
             <p id="group-error" class="inline-error" hidden></p>
-            <p class="hint group-hint">削除できるのは、ホストが属していないグループだけです。</p>
+            <p class="hint group-hint">Only groups with no hosts can be deleted.</p>
           </aside>
 
           <section class="card hosts-card">
             <div class="card-head">
-              <h3 id="hosts-title">ホスト</h3>
+              <h3 id="hosts-title">Hosts</h3>
               <span id="hosts-count" class="muted"></span>
             </div>
             <div class="host-list-head" aria-hidden="true">
-              <span>ホスト / 接続先</span>
-              <span>接続方式</span>
-              <span>グループ</span>
-              <span>操作</span>
+              <span>Host / Target</span>
+              <span>Connection</span>
+              <span>Groups</span>
+              <span>Actions</span>
             </div>
             <div id="host-list" class="host-list"></div>
           </section>
@@ -107,14 +107,14 @@
 
         <section class="card console-card">
           <div class="card-head">
-            <h3 id="ping-title">接続テスト</h3>
+            <h3 id="ping-title">Connection Test</h3>
             <div class="console-actions">
               <label class="check ping-check">
                 <input type="checkbox" id="ping-become-check" checked />
-                <span>sudoも確認</span>
+                <span>Also check sudo</span>
               </label>
               <span id="ping-badge" class="run-badge" hidden></span>
-              <button type="button" id="ping-cancel" class="btn tiny danger-ghost" hidden>中止</button>
+              <button type="button" id="ping-cancel" class="btn tiny danger-ghost" hidden>Stop</button>
             </div>
           </div>
           <div id="ping-notice" class="run-notice" hidden></div>
@@ -125,10 +125,10 @@
       <section id="view-playbooks" class="view" hidden>
         <div id="pb-list-screen" class="pb-list-screen">
           <div class="view-head">
-            <h2>Playbook</h2>
+            <h2>Playbooks</h2>
             <div class="view-actions">
-              <button type="button" id="import-playbook-btn" class="btn secondary">インポート</button>
-              <button type="button" id="new-playbook-btn" class="btn primary">+ 新規Playbook</button>
+              <button type="button" id="import-playbook-btn" class="btn secondary">Import</button>
+              <button type="button" id="new-playbook-btn" class="btn primary">+ New Playbook</button>
             </div>
           </div>
 
@@ -140,15 +140,15 @@
                 <path d="M13 15h4" />
               </svg>
             </div>
-            <h2>Playbook がありません</h2>
-            <p>「新規Playbook」から Playbook を作りましょう。タスクを並べるビルダーと、YAML の直接編集の両方に対応しています。</p>
-            <button type="button" id="empty-new-btn" class="btn primary">+ Playbook を作成</button>
+            <h2>No playbooks yet</h2>
+            <p>Create one with "New Playbook". You can assemble tasks with the builder or edit YAML directly.</p>
+            <button type="button" id="empty-new-btn" class="btn primary">+ Create Playbook</button>
           </div>
 
           <div id="pb-list-head" class="pb-list-head" hidden>
             <span>Playbook</span>
-            <span>対象</span>
-            <span>詳細</span>
+            <span>Target</span>
+            <span>Details</span>
             <span></span>
           </div>
           <div id="playbook-list" class="pb-cards"></div>
@@ -156,7 +156,7 @@
 
         <div id="pb-editor-screen" class="pb-editor-screen" hidden>
           <div class="pb-breadcrumb">
-            <button type="button" id="pb-back-btn" class="btn secondary tiny">← Playbook一覧</button>
+            <button type="button" id="pb-back-btn" class="btn secondary tiny">← Playbooks</button>
             <span class="pb-crumb-sep">/</span>
             <span id="pb-crumb-name" class="pb-crumb-name"></span>
           </div>
@@ -165,36 +165,36 @@
             <section class="card pb-editor-card">
               <div class="pb-editor-head">
                 <div class="pb-title-row">
-                  <label for="pb-name">Playbook名</label>
+                  <label for="pb-name">Playbook name</label>
                   <input id="pb-name" type="text" spellcheck="false" autocomplete="off" placeholder="web-setup" />
                   <span class="pb-file">playbooks/<span id="pb-file-name"></span>.yml</span>
                 </div>
                 <div class="pb-actions">
                   <span id="pb-save-state" class="save-state"></span>
-                  <button type="button" id="pb-history-btn" class="btn secondary">履歴</button>
-                  <button type="button" id="pb-save-btn" class="btn secondary">保存</button>
-                  <button type="button" id="pb-delete-btn" class="btn danger-ghost">削除</button>
+                  <button type="button" id="pb-history-btn" class="btn secondary">History</button>
+                  <button type="button" id="pb-save-btn" class="btn secondary">Save</button>
+                  <button type="button" id="pb-delete-btn" class="btn danger-ghost">Delete</button>
                 </div>
               </div>
 
               <div class="pb-settings">
                 <label class="setting">
-                  <span>対象</span>
+                  <span>Target</span>
                   <select id="pb-target"></select>
                 </label>
                 <label class="check">
                   <input type="checkbox" id="pb-become" />
-                  <span>sudo で実行する（become）</span>
+                  <span>Run with sudo (become)</span>
                 </label>
-                <div class="mode-switch" role="group" aria-label="編集モード">
-                  <button type="button" id="mode-builder-btn" class="mode-btn">ビルダー</button>
-                  <button type="button" id="mode-yaml-btn" class="mode-btn">YAMLを直接編集</button>
+                <div class="mode-switch" role="group" aria-label="Edit mode">
+                  <button type="button" id="mode-builder-btn" class="mode-btn">Builder</button>
+                  <button type="button" id="mode-yaml-btn" class="mode-btn">Edit YAML directly</button>
                 </div>
               </div>
 
               <div id="builder-pane" class="builder-pane">
                 <div class="builder-toolbar">
-                  <button type="button" id="add-task-btn" class="btn secondary">+ タスクを追加</button>
+                  <button type="button" id="add-task-btn" class="btn secondary">+ Add Task</button>
                   <span id="builder-hint" class="muted"></span>
                   <span id="builder-warnings" class="warnings"></span>
                 </div>
@@ -208,7 +208,7 @@
 
               <div id="yaml-pane" class="yaml-pane" hidden>
                 <div class="builder-toolbar">
-                  <span class="muted">YAML を直接編集できます。「ビルダー」に戻すと手動編集は破棄されます。</span>
+                  <span class="muted">You can edit YAML directly. Switching back to Builder discards manual edits.</span>
                   <span id="yaml-warnings" class="warnings"></span>
                 </div>
                 <textarea id="yaml-editor" class="yaml-editor" spellcheck="false" wrap="off"></textarea>
@@ -217,38 +217,38 @@
 
             <section class="card run-card">
               <div class="run-bar">
-                <div class="run-target">実行先: <strong id="run-target-label">…</strong></div>
+                <div class="run-target">Target: <strong id="run-target-label">…</strong></div>
                 <input
                   id="run-password"
                   type="password"
                   class="password-input"
-                  placeholder="sudo パスワード（任意）"
+                  placeholder="sudo password (optional)"
                   autocomplete="new-password"
                 />
                 <div class="run-buttons">
-                  <button type="button" id="syntax-btn" class="btn secondary">構文チェック</button>
+                  <button type="button" id="syntax-btn" class="btn secondary">Syntax Check</button>
                   <button type="button" id="lint-btn" class="btn secondary">Lint</button>
-                  <button type="button" id="check-btn" class="btn secondary">チェック実行（--check）</button>
-                  <button type="button" id="apply-btn" class="btn primary">実行する</button>
+                  <button type="button" id="check-btn" class="btn secondary">Check Run (--check)</button>
+                  <button type="button" id="apply-btn" class="btn primary">Run</button>
                 </div>
               </div>
               <details class="run-options" id="run-options">
-                <summary>実行オプション（絞り込み・タグ・追加変数・Vault）</summary>
+                <summary>Run Options (limit, tags, extra vars, Vault)</summary>
                 <div class="run-options-grid">
                   <div class="field">
-                    <label for="run-limit">対象の絞り込み (--limit)</label>
+                    <label for="run-limit">Limit targets (--limit)</label>
                     <select id="run-limit"></select>
                   </div>
                   <div class="field">
-                    <label for="run-tags">実行タグ (--tags)</label>
+                    <label for="run-tags">Run tags (--tags)</label>
                     <input type="text" id="run-tags" placeholder="setup, web" spellcheck="false" />
                   </div>
                   <div class="field">
-                    <label for="run-skip-tags">除外タグ (--skip-tags)</label>
+                    <label for="run-skip-tags">Skip tags (--skip-tags)</label>
                     <input type="text" id="run-skip-tags" placeholder="slow" spellcheck="false" />
                   </div>
                   <div class="field">
-                    <label for="run-vault-password">Vault パスワード（任意）</label>
+                    <label for="run-vault-password">Vault password (optional)</label>
                     <input
                       type="password"
                       id="run-vault-password"
@@ -257,15 +257,15 @@
                       data-1p-ignore
                       data-lpignore="true"
                       data-bwignore
-                      placeholder="ansible-vault 用"
+                      placeholder="For ansible-vault"
                     />
                   </div>
                   <div class="field span-2">
-                    <label for="run-extra-vars">追加変数 (--extra-vars, YAML / JSON)</label>
+                    <label for="run-extra-vars">Extra vars (--extra-vars, YAML / JSON)</label>
                     <textarea id="run-extra-vars" rows="3" spellcheck="false" placeholder="env: production&#10;replicas: 2"></textarea>
-                    <p class="hint">例: <code>env: production</code> のように1行1つ、または JSON。空欄なら何もしません。</p>
+                    <p class="hint">One per line such as <code>env: production</code>, or JSON. Leave empty to skip.</p>
                   </div>
-                  <p class="hint span-2">絞り込みは Playbook の対象と重なるホストにだけ効きます。構文チェックと Lint には適用されません。</p>
+                  <p class="hint span-2">The limit only applies to hosts that overlap the Playbook target. It is not used for syntax check or lint.</p>
                 </div>
               </details>
               <div id="pb-error" class="form-error" hidden></div>
@@ -274,24 +274,24 @@
             <div id="pb-bottom-grid" class="pb-bottom-grid">
               <section id="preview-card" class="card preview-card">
                 <div class="card-head">
-                  <h3>生成される Playbook</h3>
+                  <h3>Generated Playbook</h3>
                   <span id="preview-warnings" class="warnings"></span>
                 </div>
                 <pre id="yaml-preview" class="code yaml"></pre>
               </section>
               <section class="card console-card">
                 <div class="card-head">
-                  <h3 id="console-title">実行・検証ログ</h3>
+                  <h3 id="console-title">Run / Check Log</h3>
                   <div class="console-actions">
-                    <button type="button" id="apply-from-check-btn" class="btn tiny primary" hidden>この内容で実行</button>
+                    <button type="button" id="apply-from-check-btn" class="btn tiny primary" hidden>Run this</button>
                     <span id="console-badge" class="run-badge" hidden></span>
-                    <button type="button" id="run-cancel-btn" class="btn tiny danger-ghost" hidden>中止</button>
+                    <button type="button" id="run-cancel-btn" class="btn tiny danger-ghost" hidden>Stop</button>
                   </div>
                 </div>
                 <div class="console-tools">
-                  <input type="search" id="console-search" class="console-search" placeholder="ログを検索" aria-label="ログを検索" />
-                  <button type="button" id="console-copy-btn" class="btn tiny secondary">コピー</button>
-                  <button type="button" id="console-download-btn" class="btn tiny secondary">保存</button>
+                  <input type="search" id="console-search" class="console-search" placeholder="Search log" aria-label="Search log" />
+                  <button type="button" id="console-copy-btn" class="btn tiny secondary">Copy</button>
+                  <button type="button" id="console-download-btn" class="btn tiny secondary">Save</button>
                 </div>
                 <div id="run-summary" class="run-summary" hidden></div>
                 <div id="run-notice" class="run-notice" hidden></div>
@@ -301,8 +301,8 @@
 
             <section class="card history-card">
               <div class="card-head">
-                <h3>実行履歴</h3>
-                <input type="search" id="history-search" class="history-search" placeholder="履歴を検索" aria-label="履歴を検索" />
+                <h3>Run History</h3>
+                <input type="search" id="history-search" class="history-search" placeholder="Search history" aria-label="Search history" />
               </div>
               <div id="history-list" class="history-list"></div>
             </section>
@@ -314,76 +314,76 @@
     <dialog id="host-dialog" class="modal">
       <form id="host-form" autocomplete="off">
         <div class="modal-head">
-          <h2 id="host-dialog-title">ホストを追加</h2>
-          <button type="button" id="host-cancel-x" class="modal-close" aria-label="閉じる">×</button>
+          <h2 id="host-dialog-title">Add Host</h2>
+          <button type="button" id="host-cancel-x" class="modal-close" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
           <div class="fields">
             <div class="field span-2">
-              <label for="host-name">ホスト名 <span class="req">必須</span></label>
+              <label for="host-name">Host Name <span class="req">Required</span></label>
               <input type="text" id="host-name" placeholder="web1" spellcheck="false" />
-              <p class="hint">インベントリ上の名前（半角英数字と . _ -）。</p>
+              <p class="hint">Inventory name (letters, numbers, and . _ -).</p>
             </div>
             <div class="field span-2">
-              <label>グループ（複数選択可） <span class="req">必須</span></label>
+              <label>Groups (multiple allowed) <span class="req">Required</span></label>
               <div id="host-groups" class="group-checks"></div>
             </div>
             <div class="field">
-              <label for="host-connection">接続方式</label>
+              <label for="host-connection">Connection</label>
               <select id="host-connection">
-                <option value="ssh">SSH（別のマシンに接続）</option>
-                <option value="local">ローカル（このマシン）</option>
+                <option value="ssh">SSH (connect to another machine)</option>
+                <option value="local">Local (this machine)</option>
               </select>
             </div>
-            <div class="form-section-label ssh-only span-2">SSH 接続情報</div>
+            <div class="form-section-label ssh-only span-2">SSH Connection</div>
             <div class="field ssh-only">
-              <label for="host-address">アドレス</label>
-              <input type="text" id="host-address" placeholder="192.168.1.10（空欄ならホスト名）" spellcheck="false" />
+              <label for="host-address">Address</label>
+              <input type="text" id="host-address" placeholder="192.168.1.10 (defaults to host name)" spellcheck="false" />
             </div>
             <div class="field ssh-only">
-              <label for="host-user">ユーザー名</label>
+              <label for="host-user">User</label>
               <input type="text" id="host-user" placeholder="ubuntu" spellcheck="false" />
             </div>
             <div class="field ssh-only">
-              <label for="host-port">ポート</label>
+              <label for="host-port">Port</label>
               <input type="text" id="host-port" placeholder="22" inputmode="numeric" spellcheck="false" />
             </div>
             <div class="field ssh-only">
-              <label for="host-keyfile">SSH 秘密鍵のパス（任意）</label>
+              <label for="host-keyfile">SSH private key path (optional)</label>
               <input type="text" id="host-keyfile" placeholder="~/.ssh/id_ed25519" spellcheck="false" />
-              <p class="hint">空欄なら <code>~/.ssh/id_*</code> の既定の鍵を使います。systemd サービスはログイン中の ssh-agent を引き継がないため、暗号化された鍵は実行時にパスフレーズ入力ダイアログが表示されます。パスワード認証のホストは鍵を空欄にして実行できます（要 sshpass）。</p>
+              <p class="hint">Leave empty to use the default <code>~/.ssh/id_*</code> keys. The systemd service does not inherit your login ssh-agent, so encrypted keys prompt for a passphrase at run time. For password-authenticated hosts, leave this empty (requires sshpass).</p>
             </div>
             <div class="field ssh-only span-2">
-              <label for="host-proxy-jump">踏み台（ProxyJump・任意）</label>
+              <label for="host-proxy-jump">Jump host (ProxyJump, optional)</label>
               <input type="text" id="host-proxy-jump" placeholder="user@bastion.example.com:22" spellcheck="false" />
-              <p class="hint">踏み台経由で接続します（<code>ansible_ssh_common_args: "-o ProxyJump=..."</code> を生成）。</p>
+              <p class="hint">Connects through a jump host (generates <code>ansible_ssh_common_args: "-o ProxyJump=..."</code>).</p>
             </div>
-            <p id="local-hint" class="local-hint span-2" hidden>このマシン自身に対して実行します（ansible_connection=local）。</p>
+            <p id="local-hint" class="local-hint span-2" hidden>Runs against this machine itself (ansible_connection=local).</p>
             <div class="field span-2">
-              <label for="host-vars">ホスト変数（任意）</label>
+              <label for="host-vars">Host variables (optional)</label>
               <textarea id="host-vars" rows="3" spellcheck="false" placeholder="ansible_ssh_common_args: &quot;-o StrictHostKeyChecking=yes&quot;&#10;ansible_become_user: root"></textarea>
-              <p class="hint">1行に1つ <code>key: value</code> で入力します。空欄なら追加しません。</p>
+              <p class="hint">Enter one <code>key: value</code> per line. Leave empty to add none.</p>
             </div>
           </div>
           <p id="host-error" class="form-error" hidden></p>
         </div>
         <div class="modal-foot">
-          <button type="button" id="host-cancel-btn" class="btn secondary">キャンセル</button>
-          <button type="submit" id="host-save-btn" class="btn primary">保存</button>
+          <button type="button" id="host-cancel-btn" class="btn secondary">Cancel</button>
+          <button type="submit" id="host-save-btn" class="btn primary">Save</button>
         </div>
       </form>
     </dialog>
 
     <dialog id="module-dialog" class="modal module-modal">
       <div class="modal-head">
-        <h2>タスクを追加</h2>
-        <button type="button" id="module-close-btn" class="modal-close" aria-label="閉じる">×</button>
+        <h2>Add Task</h2>
+        <button type="button" id="module-close-btn" class="modal-close" aria-label="Close">×</button>
       </div>
       <div class="module-search-wrap">
         <input
           type="text"
           id="module-search"
-          placeholder="モジュールを検索（例: apt, copy, systemd, uri）"
+          placeholder="Search modules (e.g. apt, copy, systemd, uri)"
           spellcheck="false"
           autocomplete="off"
         />
@@ -393,21 +393,20 @@
 
     <dialog id="update-dialog" class="modal update-modal">
       <div class="modal-head">
-        <h2>アップデート</h2>
-        <button type="button" id="update-close-x" class="modal-close" aria-label="閉じる">×</button>
+        <h2>Update</h2>
+        <button type="button" id="update-close-x" class="modal-close" aria-label="Close">×</button>
       </div>
       <div class="modal-body">
         <div class="update-summary">
           <div class="update-row">
-            <span class="update-label">現在のバージョン</span>
+            <span class="update-label">Current version</span>
             <div id="update-current" class="update-current">—</div>
           </div>
           <div class="update-row">
-            <span class="update-label">状態</span>
-            <span id="update-status" class="update-status">確認中…</span>
+            <span class="update-label">Status</span>
+            <span id="update-status" class="update-status">Checking…</span>
           </div>
         </div>
-        <ul id="update-commits" class="update-commits" hidden></ul>
         <p id="update-message" class="update-message" hidden></p>
         <div id="update-progress-wrap" hidden>
           <div class="update-progress-head">
@@ -417,29 +416,29 @@
           <pre id="update-log" class="code console update-log"></pre>
         </div>
         <p class="hint">
-          更新は git pull → npm install → npm run build → サービス再起動 の順に実行します。
-          タスク実行中は更新できません。更新の前にローカルの未コミット変更は片付けてください。
+          Updates run: git pull → npm install → npm run build → service restart.
+          Updates are blocked while a task is running. Commit or stash local changes before updating.
         </p>
       </div>
       <div class="modal-foot">
-        <button type="button" id="update-close-btn" class="btn secondary">閉じる</button>
-        <button type="button" id="update-recheck-btn" class="btn secondary">再確認</button>
-        <button type="button" id="update-apply-btn" class="btn primary">更新する</button>
+        <button type="button" id="update-close-btn" class="btn secondary">Close</button>
+        <button type="button" id="update-recheck-btn" class="btn secondary">Recheck</button>
+        <button type="button" id="update-apply-btn" class="btn primary">Update Now</button>
       </div>
     </dialog>
 
     <dialog id="sudo-dialog" class="modal sudo-modal">
       <form id="sudo-form" autocomplete="off">
         <div class="modal-head">
-          <h2 id="sudo-dialog-title">sudo パスワードが必要です</h2>
-          <button type="button" id="sudo-close-x" class="modal-close" aria-label="閉じる">×</button>
+          <h2 id="sudo-dialog-title">sudo Password Required</h2>
+          <button type="button" id="sudo-close-x" class="modal-close" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
           <p id="sudo-lead" class="sudo-lead">
-            sudo の認証に失敗しました。パスワードを入力すると、同じ内容で再実行します。
+            sudo authentication failed. Enter the password to retry the same operation.
           </p>
           <div class="field">
-            <label id="sudo-password-label" for="sudo-password">sudo パスワード</label>
+            <label id="sudo-password-label" for="sudo-password">sudo Password</label>
             <input
               type="password"
               id="sudo-password"
@@ -448,15 +447,15 @@
               data-1p-ignore
               data-lpignore="true"
               data-bwignore
-              placeholder="パスワード"
+              placeholder="Password"
             />
           </div>
           <p id="sudo-error" class="form-error" hidden></p>
-          <p id="sudo-hint" class="hint">パスワードは実行時だけ一時ファイルに保存し、終了時に削除します。履歴には残りません。</p>
+          <p id="sudo-hint" class="hint">The password is stored in a temporary file only for the run and deleted when it finishes. It is not saved in history.</p>
         </div>
         <div class="modal-foot">
-          <button type="button" id="sudo-cancel-btn" class="btn secondary">キャンセル</button>
-          <button type="submit" id="sudo-retry-btn" class="btn primary">パスワードで再実行</button>
+          <button type="button" id="sudo-cancel-btn" class="btn secondary">Cancel</button>
+          <button type="submit" id="sudo-retry-btn" class="btn primary">Retry with Password</button>
         </div>
       </form>
     </dialog>
@@ -464,69 +463,69 @@
     <dialog id="group-vars-dialog" class="modal">
       <form id="group-vars-form" autocomplete="off">
         <div class="modal-head">
-          <h2>グループ変数: <span id="group-vars-name"></span></h2>
-          <button type="button" id="group-vars-close-x" class="modal-close" aria-label="閉じる">×</button>
+          <h2>Group Variables: <span id="group-vars-name"></span></h2>
+          <button type="button" id="group-vars-close-x" class="modal-close" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
           <div class="field">
-            <label for="group-vars-text">グループ変数（YAML: 1行に1つ key: value）</label>
+            <label for="group-vars-text">Group variables (YAML: one key: value per line)</label>
             <textarea id="group-vars-text" rows="7" spellcheck="false" placeholder="env: production&#10;ansible_become_user: root"></textarea>
-            <p class="hint">このグループに属するホストへ自動で適用されます。空欄なら削除します。</p>
+            <p class="hint">Automatically applied to hosts in this group. Leave empty to remove.</p>
           </div>
           <p id="group-vars-error" class="form-error" hidden></p>
         </div>
         <div class="modal-foot">
-          <button type="button" id="group-vars-cancel-btn" class="btn secondary">キャンセル</button>
-          <button type="submit" id="group-vars-save-btn" class="btn primary">保存</button>
+          <button type="button" id="group-vars-cancel-btn" class="btn secondary">Cancel</button>
+          <button type="submit" id="group-vars-save-btn" class="btn primary">Save</button>
         </div>
       </form>
     </dialog>
 
     <dialog id="hostkey-dialog" class="modal">
       <div class="modal-head">
-        <h2 id="hostkey-title">ホスト鍵の確認</h2>
-        <button type="button" id="hostkey-close-x" class="modal-close" aria-label="閉じる">×</button>
+        <h2 id="hostkey-title">Host Key Verification</h2>
+        <button type="button" id="hostkey-close-x" class="modal-close" aria-label="Close">×</button>
       </div>
       <div class="modal-body">
         <p id="hostkey-target" class="hint"></p>
         <div id="hostkey-list" class="hostkey-list"></div>
         <p id="hostkey-error" class="form-error" hidden></p>
         <p class="hint">
-          「推奨」の鍵（通常は ssh-ed25519）だけ登録すれば十分です。フィンガープリントを確認してから登録してください。
-          登録した鍵は <code>~/.ssh/known_hosts</code> に追加され、一覧の「削除」から外せます。
+          Registering only the "Recommended" key (usually ssh-ed25519) is sufficient. Verify the fingerprint before trusting it.
+          Registered keys are added to <code>~/.ssh/known_hosts</code> and can be removed with "Delete" in the list.
         </p>
       </div>
       <div class="modal-foot">
-        <button type="button" id="hostkey-close-btn" class="btn secondary">閉じる</button>
-        <button type="button" id="hostkey-trust-btn" class="btn primary">信頼して登録</button>
+        <button type="button" id="hostkey-close-btn" class="btn secondary">Close</button>
+        <button type="button" id="hostkey-trust-btn" class="btn primary">Trust & Register</button>
       </div>
     </dialog>
 
     <dialog id="inventory-import-dialog" class="modal">
       <form id="inventory-import-form" autocomplete="off">
         <div class="modal-head">
-          <h2>インベントリをインポート</h2>
-          <button type="button" id="inventory-import-close-x" class="modal-close" aria-label="閉じる">×</button>
+          <h2>Import Inventory</h2>
+          <button type="button" id="inventory-import-close-x" class="modal-close" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
           <div class="field">
-            <label for="inventory-import-file">ファイルを選択（INI / YAML）</label>
+            <label for="inventory-import-file">Choose a file (INI / YAML)</label>
             <input type="file" id="inventory-import-file" accept=".yml,.yaml,.ini,.cfg,.txt" />
           </div>
           <div class="field">
-            <label for="inventory-import-text">または内容を貼り付け</label>
+            <label for="inventory-import-text">Or paste content</label>
             <textarea id="inventory-import-text" rows="8" spellcheck="false" placeholder="[web]&#10;web1 ansible_host=192.168.1.10 ansible_user=ubuntu"></textarea>
-            <p class="hint"><code>ansible-inventory</code> で解析して、ホスト・グループ・変数を取り込みます（複数グループは保持されます）。</p>
+            <p class="hint">Parses with <code>ansible-inventory</code> and imports hosts, groups, and variables (multiple groups are preserved).</p>
           </div>
           <label class="check">
             <input type="checkbox" id="inventory-import-replace" />
-            <span>既存のホスト・グループをすべて置き換える（OFFなら追加・同名更新）</span>
+            <span>Replace all existing hosts and groups (when off, add or update by name)</span>
           </label>
           <p id="inventory-import-error" class="form-error" hidden></p>
         </div>
         <div class="modal-foot">
-          <button type="button" id="inventory-import-cancel-btn" class="btn secondary">キャンセル</button>
-          <button type="submit" id="inventory-import-submit" class="btn primary">インポート</button>
+          <button type="button" id="inventory-import-cancel-btn" class="btn secondary">Cancel</button>
+          <button type="submit" id="inventory-import-submit" class="btn primary">Import</button>
         </div>
       </form>
     </dialog>
@@ -534,31 +533,31 @@
     <dialog id="playbook-import-dialog" class="modal">
       <form id="playbook-import-form" autocomplete="off">
         <div class="modal-head">
-          <h2>Playbook をインポート</h2>
-          <button type="button" id="playbook-import-close-x" class="modal-close" aria-label="閉じる">×</button>
+          <h2>Import Playbook</h2>
+          <button type="button" id="playbook-import-close-x" class="modal-close" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
           <div class="import-section">
-            <h3>playbooks/ フォルダの未取り込みファイル</h3>
+            <h3>Unimported files in playbooks/</h3>
             <div id="importable-list" class="importable-list"></div>
           </div>
           <div class="import-section">
-            <h3>YAML から取り込む</h3>
+            <h3>Import from YAML</h3>
             <div class="fields">
               <div class="field">
-                <label for="import-playbook-name">Playbook名 <span class="req">必須</span></label>
+                <label for="import-playbook-name">Playbook name <span class="req">Required</span></label>
                 <input type="text" id="import-playbook-name" placeholder="web-setup" spellcheck="false" />
               </div>
               <div class="field">
-                <label for="import-playbook-target">対象</label>
+                <label for="import-playbook-target">Target</label>
                 <select id="import-playbook-target"></select>
               </div>
               <div class="field span-2">
-                <label for="import-playbook-file">ファイルを選択（任意）</label>
+                <label for="import-playbook-file">Choose a file (optional)</label>
                 <input type="file" id="import-playbook-file" accept=".yml,.yaml" />
               </div>
               <div class="field span-2">
-                <label for="import-playbook-yaml">YAML（貼り付けまたはファイル選択）</label>
+                <label for="import-playbook-yaml">YAML (paste or choose a file)</label>
                 <textarea id="import-playbook-yaml" rows="9" spellcheck="false" placeholder="---&#10;- name: sample&#10;  hosts: all&#10;  tasks: []"></textarea>
               </div>
             </div>
@@ -566,27 +565,27 @@
           <p id="playbook-import-error" class="form-error" hidden></p>
         </div>
         <div class="modal-foot">
-          <button type="button" id="playbook-import-cancel-btn" class="btn secondary">キャンセル</button>
-          <button type="submit" id="playbook-import-submit" class="btn primary">取り込む</button>
+          <button type="button" id="playbook-import-cancel-btn" class="btn secondary">Cancel</button>
+          <button type="submit" id="playbook-import-submit" class="btn primary">Import</button>
         </div>
       </form>
     </dialog>
 
     <dialog id="revisions-dialog" class="modal revisions-modal">
       <div class="modal-head">
-        <h2>変更履歴</h2>
-        <button type="button" id="revisions-close-x" class="modal-close" aria-label="閉じる">×</button>
+        <h2>Revision History</h2>
+        <button type="button" id="revisions-close-x" class="modal-close" aria-label="Close">×</button>
       </div>
       <div class="modal-body revisions-body">
         <div class="revisions-list" id="revisions-list"></div>
         <div class="revisions-diff-wrap">
-          <div id="revisions-diff-title" class="revisions-diff-title">版を選択してください</div>
+          <div id="revisions-diff-title" class="revisions-diff-title">Select a revision</div>
           <pre id="revisions-diff" class="code revisions-diff"></pre>
         </div>
       </div>
       <div class="modal-foot">
-        <button type="button" id="revisions-close-btn" class="btn secondary">閉じる</button>
-        <button type="button" id="revisions-restore-btn" class="btn primary" disabled>この版に戻す</button>
+        <button type="button" id="revisions-close-btn" class="btn secondary">Close</button>
+        <button type="button" id="revisions-restore-btn" class="btn primary" disabled>Restore This Revision</button>
       </div>
     </dialog>
 

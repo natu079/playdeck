@@ -1579,6 +1579,105 @@ textarea:focus-visible {
   margin-bottom: 10px;
 }
 
+.field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.field-head > label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.field-head > label.check {
+  font-size: 12px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.field-check-head {
+  justify-content: space-between;
+}
+
+.setting-remove {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted-2);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.setting-remove:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.task-settings-section {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.task-settings-title {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.settings-empty {
+  margin: 0 0 8px;
+}
+
+.setting-add-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.setting-add-row label {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.setting-add-row select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 28px 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background-color: var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%239b978f' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  cursor: pointer;
+}
+
+.setting-add-row select:focus {
+  outline: none;
+  border-color: var(--line-strong);
+  background-color: var(--field-focus-bg);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
 .task-errors {
   margin-top: 10px;
   padding: 7px 9px;

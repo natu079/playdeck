@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import type {
   RunLogChunk,
   UpdateCheck,
-  UpdateCommit,
   UpdateDoneEvent,
   UpdateJobState,
   UpdateJobSummary,
@@ -86,12 +85,22 @@ function errorMessage(error: unknown): string {
 }
 
 function emptyVersion(): VersionInfo {
-  return { branch: null, sha: null, short: null, subject: null, date: null };
+  return { version: null, branch: null, sha: null, short: null, subject: null, date: null };
+}
+
+function readPackageVersion(): string | null {
+  try {
+    const parsed = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version?: unknown };
+    return typeof parsed.version === 'string' ? parsed.version : null;
+  } catch {
+    return null;
+  }
 }
 
 async function readVersion(): Promise<{ isRepo: boolean; info: VersionInfo; dirty: string[] }> {
+  const packageVersion = readPackageVersion();
   if (!existsSync(join(ROOT, '.git'))) {
-    return { isRepo: false, info: emptyVersion(), dirty: [] };
+    return { isRepo: false, info: { ...emptyVersion(), version: packageVersion }, dirty: [] };
   }
 
   const [head, branch, status] = await Promise.all([
@@ -100,7 +109,7 @@ async function readVersion(): Promise<{ isRepo: boolean; info: VersionInfo; dirt
     capture('git', ['status', '--porcelain', '--untracked-files=no'], 10000, gitEnv()),
   ]);
 
-  const info = emptyVersion();
+  const info = { ...emptyVersion(), version: packageVersion };
   if (head.code === 0) {
     const [sha, short, subject, date] = head.stdout.trim().split('\0');
     info.sha = sha || null;
@@ -133,33 +142,31 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
       git: false,
       current: info,
       behind: 0,
-      commits: [],
       dirty: [],
       checkedAt,
       canUpdate: false,
-      reason: 'Git リポジトリではないため、Web から更新できません',
+      reason: 'Not a Git repository, so it cannot be updated from the web',
     };
   }
 
   const busy = updateJob !== null && updateJob.status === 'running';
-  const finish = (behind: number, commits: UpdateCommit[], error?: string): UpdateCheck => {
+  const finish = (behind: number, error?: string): UpdateCheck => {
     let canUpdate = behind > 0 && dirty.length === 0 && !busy;
     let reason: string | undefined;
     if (error) {
       canUpdate = false;
       reason = error;
     } else if (busy) {
-      reason = 'アップデートを実行中です';
+      reason = 'An update is already running';
     } else if (dirty.length > 0) {
-      reason = 'ローカルに未コミットの変更があるため更新できません';
+      reason = 'Cannot update because there are uncommitted local changes';
     } else if (behind === 0) {
-      reason = '最新です';
+      reason = 'Up to date';
     }
     return {
       git: true,
       current: info,
       behind,
-      commits,
       dirty,
       checkedAt,
       canUpdate,
@@ -170,8 +177,8 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
 
   const fetched = await capture('git', ['fetch', '--quiet', 'origin'], 30000, gitEnv());
   if (fetched.code !== 0) {
-    const message = firstLine(fetched.stderr) || firstLine(fetched.stdout) || 'リモートに接続できません';
-    return finish(0, [], `更新情報の取得に失敗しました: ${message}`);
+    const message = firstLine(fetched.stderr) || firstLine(fetched.stdout) || 'Cannot reach the remote';
+    return finish(0, `Failed to check for updates: ${message}`);
   }
 
   let upstream = '';
@@ -189,41 +196,16 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
     if (exists.code === 0) upstream = remoteRef;
   }
   if (!upstream) {
-    return finish(0, [], 'リモートの追跡ブランチが見つかりません');
+    return finish(0, 'Remote tracking branch not found');
   }
 
   const countResult = await capture('git', ['rev-list', '--count', `HEAD..${upstream}`], 10000, gitEnv());
   if (countResult.code !== 0) {
-    return finish(0, [], '更新件数の取得に失敗しました');
+    return finish(0, 'Failed to get the update count');
   }
   const behind = Number(countResult.stdout.trim()) || 0;
 
-  let commits: UpdateCommit[] = [];
-  if (behind > 0) {
-    const logResult = await capture(
-      'git',
-      ['log', `HEAD..${upstream}`, '--format=%h%x09%s%x09%an%x09%cI', '-n', '30'],
-      10000,
-      gitEnv(),
-    );
-    if (logResult.code === 0) {
-      commits = logResult.stdout
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => {
-          const [sha, subject, author, date] = line.split('\t');
-          return {
-            sha: sha ?? '',
-            subject: subject ?? '',
-            author: author ?? '',
-            date: date ?? '',
-          };
-        });
-    }
-  }
-
-  return finish(behind, commits);
+  return finish(behind);
 }
 
 // ---------------------------------------------------------------- update job
@@ -310,14 +292,14 @@ function streamCommand(command: string, args: string[], env: NodeJS.ProcessEnv):
     try {
       child = spawn(command, args, { cwd: ROOT, env });
     } catch (error) {
-      appendLog('stderr', `起動に失敗しました: ${errorMessage(error)}\n`);
+      appendLog('stderr', `Failed to start: ${errorMessage(error)}\n`);
       resolve(-1);
       return;
     }
     child.stdout?.on('data', (chunk: Buffer) => appendLog('stdout', chunk.toString('utf8')));
     child.stderr?.on('data', (chunk: Buffer) => appendLog('stderr', chunk.toString('utf8')));
     child.on('error', (error) => {
-      appendLog('stderr', `起動に失敗しました: ${error.message}\n`);
+      appendLog('stderr', `Failed to start: ${error.message}\n`);
       resolve(-1);
     });
     child.on('close', (code) => resolve(code ?? -1));
@@ -377,12 +359,12 @@ async function runUpdateJob(): Promise<void> {
       appendLog('stdout', `\n$ ${step.command} ${step.args.join(' ')}\n`);
       const code = await streamCommand(step.command, step.args, step.env ?? baseEnv());
       if (code !== 0) {
-        throw new Error(`${step.label} が失敗しました (exit ${code})`);
+        throw new Error(`${step.label} failed (exit ${code})`);
       }
     }
 
     updateJob.status = 'success';
-    updateJob.step = '完了';
+    updateJob.step = 'Done';
     updateJob.restarting = runningUnderSystemd();
     updateJob.finishedAt = new Date().toISOString();
     updateJob.durationMs = Date.now() - startedAt;
@@ -390,7 +372,7 @@ async function runUpdateJob(): Promise<void> {
     publishDone();
 
     if (updateJob.restarting) {
-      appendLog('stdout', '\nサービスを再起動しています…\n');
+      appendLog('stdout', '\nRestarting the service…\n');
       setTimeout(() => {
         for (const res of listeners) {
           try {
@@ -408,10 +390,10 @@ async function runUpdateJob(): Promise<void> {
     const message = errorMessage(error);
     updateJob.status = 'failed';
     updateJob.error = message;
-    updateJob.step = '失敗';
+    updateJob.step = 'Failed';
     updateJob.finishedAt = new Date().toISOString();
     updateJob.durationMs = Date.now() - startedAt;
-    appendLog('stderr', `\nエラー: ${message}\n`);
+    appendLog('stderr', `\nError: ${message}\n`);
     publishState();
     publishDone();
   }
@@ -419,23 +401,23 @@ async function runUpdateJob(): Promise<void> {
 
 export async function startUpdate(): Promise<{ ok: true }> {
   if (updateJob && updateJob.status === 'running') {
-    throw new InputError('アップデートは既に実行中です');
+    throw new InputError('An update is already running');
   }
   if (!existsSync(join(ROOT, '.git'))) {
-    throw new InputError('Git リポジトリではないため、Web からは更新できません');
+    throw new InputError('Not a Git repository, so it cannot be updated from the web');
   }
   if (hasActiveRuns()) {
-    throw new InputError('タスクが実行中のためアップデートできません。完了してから再試行してください');
+    throw new InputError('Cannot update while a task is running. Wait for it to finish and try again.');
   }
 
   const status = await capture('git', ['status', '--porcelain', '--untracked-files=no'], 10000, gitEnv());
   if (status.code === 0 && status.stdout.trim() !== '') {
-    throw new InputError('ローカルに未コミットの変更があるため更新できません');
+    throw new InputError('Cannot update because there are uncommitted local changes');
   }
 
   updateJob = {
     status: 'running',
-    step: '準備中',
+    step: 'Preparing',
     startedAt: new Date().toISOString(),
     finishedAt: null,
     durationMs: null,

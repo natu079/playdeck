@@ -19,7 +19,7 @@ export function parseVarLines(raw: string): Array<{ key: string; value: string; 
     if (line === '' || line.startsWith('#')) continue;
     const match = /^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$/.exec(line);
     if (!match) {
-      throw new InputError(`変数の形式が不正です（1行に1つ "key: value" で入力してください）: ${line.slice(0, 60)}`);
+      throw new InputError(`Invalid variables format (enter one "key: value" per line): ${line.slice(0, 60)}`);
     }
     result.push({ key: match[1], value: match[2], line });
   }
@@ -28,7 +28,7 @@ export function parseVarLines(raw: string): Array<{ key: string; value: string; 
 
 export function normalizeVars(raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined;
-  if (typeof raw !== 'string') throw new InputError('変数の形式が不正です');
+  if (typeof raw !== 'string') throw new InputError('Invalid variables format');
   const lines = parseVarLines(raw);
   if (lines.length === 0) return undefined;
   return lines.map((item) => item.line).join('\n');
@@ -119,7 +119,7 @@ export async function getInventory(): Promise<Inventory> {
     if (normalized) return normalized;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      console.warn('[inventory] inventory.json を読み込めませんでした:', error);
+      console.warn('[inventory] Failed to load inventory.json:', error);
     }
   }
   const inventory = defaultInventory();
@@ -218,17 +218,17 @@ export async function writeInventoryYaml(inventory: Inventory): Promise<void> {
 }
 
 export async function addGroup(input: unknown): Promise<Inventory> {
-  if (!input || typeof input !== 'object') throw new InputError('入力が不正です');
+  if (!input || typeof input !== 'object') throw new InputError('Invalid input');
   const body = input as Record<string, unknown>;
   const rawName = body.name;
   const name = typeof rawName === 'string' ? rawName.trim() : '';
-  if (!name) throw new InputError('グループ名を入力してください');
+  if (!name) throw new InputError('Group name is required');
   if (!GROUP_NAME_RE.test(name)) {
-    throw new InputError('グループ名は半角英数字と _ - で入力してください（先頭は英字または _）');
+    throw new InputError('Group name may only contain letters, numbers, _ and - (must start with a letter or _)');
   }
   const inventory = await getInventory();
   if (inventory.groups.some((group) => group.name === name)) {
-    throw new InputError(`グループ「${name}」は既にあります`);
+    throw new InputError(`Group "${name}" already exists`);
   }
   const vars = normalizeVars(body.vars);
   inventory.groups.push({ name, ...(vars ? { vars } : {}) });
@@ -237,11 +237,11 @@ export async function addGroup(input: unknown): Promise<Inventory> {
 }
 
 export async function updateGroup(currentName: string, input: unknown): Promise<Inventory> {
-  if (!input || typeof input !== 'object') throw new InputError('入力が不正です');
+  if (!input || typeof input !== 'object') throw new InputError('Invalid input');
   const body = input as Record<string, unknown>;
   const inventory = await getInventory();
   const group = inventory.groups.find((item) => item.name === currentName);
-  if (!group) throw new InputError('グループが見つかりません');
+  if (!group) throw new InputError('Group not found');
   const vars = normalizeVars(body.vars);
   if (vars) group.vars = vars;
   else delete group.vars;
@@ -252,13 +252,13 @@ export async function updateGroup(currentName: string, input: unknown): Promise<
 export async function deleteGroup(name: string): Promise<Inventory> {
   const inventory = await getInventory();
   if (!inventory.groups.some((group) => group.name === name)) {
-    throw new InputError('グループが見つかりません');
+    throw new InputError('Group not found');
   }
   if (inventory.groups.length <= 1) {
-    throw new InputError('最後のグループは削除できません');
+    throw new InputError('Cannot delete the last group');
   }
   if (inventory.hosts.some((host) => host.groups.includes(name))) {
-    throw new InputError('ホストが属しているグループは削除できません');
+    throw new InputError('Cannot delete a group that has hosts');
   }
   inventory.groups = inventory.groups.filter((group) => group.name !== name);
   await saveInventory(inventory);
@@ -276,16 +276,16 @@ function normalizeHost(
   inventory: Inventory,
   originalName?: string,
 ): InventoryHost {
-  if (!input || typeof input !== 'object') throw new InputError('入力が不正です');
+  if (!input || typeof input !== 'object') throw new InputError('Invalid input');
   const body = input as Record<string, unknown>;
 
   const name = typeof body.name === 'string' ? body.name.trim() : '';
-  if (!name) throw new InputError('ホスト名を入力してください');
+  if (!name) throw new InputError('Host name is required');
   if (!HOST_NAME_RE.test(name)) {
-    throw new InputError('ホスト名は半角英数字と . _ - で入力してください');
+    throw new InputError('Host name may only contain letters, numbers, ., _ and -');
   }
   if (inventory.hosts.some((host) => host.name === name && host.name !== originalName)) {
-    throw new InputError(`ホスト「${name}」は既に登録されています`);
+    throw new InputError(`Host "${name}" is already registered`);
   }
 
   const groupNames = new Set(inventory.groups.map((group) => group.name));
@@ -301,14 +301,14 @@ function normalizeHost(
         ),
       ]
     : [];
-  if (groups.length === 0) throw new InputError('グループを1つ以上選択してください');
+  if (groups.length === 0) throw new InputError('Select at least one group');
   if (groups.some((group) => !groupNames.has(group))) {
-    throw new InputError('存在しないグループが指定されています');
+    throw new InputError('A selected group does not exist');
   }
 
   const connection =
     body.connection === 'local' ? 'local' : body.connection === 'ssh' ? 'ssh' : null;
-  if (!connection) throw new InputError('接続方式が不正です');
+  if (!connection) throw new InputError('Invalid connection type');
 
   const vars = normalizeVars(body.vars);
 
@@ -317,7 +317,7 @@ function normalizeHost(
   }
 
   const address = optionalText(body.address) ?? name;
-  if (/\s/.test(address)) throw new InputError('アドレスに空白は使えません');
+  if (/\s/.test(address)) throw new InputError('Address cannot contain spaces');
 
   const host: InventoryHost = { name, groups, connection, address };
   const user = optionalText(body.user);
@@ -328,7 +328,7 @@ function normalizeHost(
   const proxyJump = optionalText(body.proxyJump);
   if (proxyJump) {
     if (!PROXY_JUMP_RE.test(proxyJump)) {
-      throw new InputError('踏み台（ProxyJump）は user@host:port 形式で入力してください（空白不可）');
+      throw new InputError('Jump host (ProxyJump) must use the user@host:port format (no spaces)');
     }
     host.proxyJump = proxyJump;
   }
@@ -336,7 +336,7 @@ function normalizeHost(
   if (body.port !== undefined && body.port !== null && body.port !== '') {
     const port = typeof body.port === 'number' ? body.port : Number(String(body.port).trim());
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      throw new InputError('ポートは 1〜65535 の整数で入力してください');
+      throw new InputError('Port must be an integer from 1 to 65535');
     }
     host.port = port;
   }
@@ -356,7 +356,7 @@ export async function addHost(input: unknown): Promise<Inventory> {
 export async function updateHost(originalName: string, input: unknown): Promise<Inventory> {
   const inventory = await getInventory();
   const index = inventory.hosts.findIndex((host) => host.name === originalName);
-  if (index < 0) throw new InputError('ホストが見つかりません');
+  if (index < 0) throw new InputError('Host not found');
   const host = normalizeHost(input, inventory, originalName);
   inventory.hosts[index] = host;
   await saveInventory(inventory);
@@ -366,7 +366,7 @@ export async function updateHost(originalName: string, input: unknown): Promise<
 export async function deleteHost(name: string): Promise<Inventory> {
   const inventory = await getInventory();
   if (!inventory.hosts.some((host) => host.name === name)) {
-    throw new InputError('ホストが見つかりません');
+    throw new InputError('Host not found');
   }
   inventory.hosts = inventory.hosts.filter((host) => host.name !== name);
   await saveInventory(inventory);

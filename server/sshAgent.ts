@@ -68,7 +68,7 @@ export async function startSshAgentWithKeys(
 ): Promise<SshAgentSession> {
   const candidates = [...new Set(keyFiles.map(expandHome))].filter((path) => existsSync(path));
   if (candidates.length === 0) {
-    throw new Error('SSH秘密鍵が見つかりません（ホストの秘密鍵パスを確認するか、~/.ssh/id_* を用意してください）');
+    throw new Error('SSH private key not found (check the host private key path or provide ~/.ssh/id_*)');
   }
 
   await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -99,7 +99,7 @@ export async function startSshAgentWithKeys(
   const agent = await execTool('ssh-agent', ['-a', socketPath], 5000);
   if (agent.code !== 0) {
     await cleanup();
-    throw new Error(`ssh-agent を起動できませんでした: ${firstLine(agent.stderr) || firstLine(agent.stdout)}`);
+    throw new Error(`Could not start ssh-agent: ${firstLine(agent.stderr) || firstLine(agent.stdout)}`);
   }
   const pidMatch = /SSH_AGENT_PID=(\d+)/.exec(agent.stdout);
   agentPid = pidMatch ? Number(pidMatch[1]) : null;
@@ -126,7 +126,7 @@ export async function startSshAgentWithKeys(
   if (added === 0) {
     await cleanup();
     throw new Error(
-      `SSH鍵のパスフレーズが正しくないか、鍵を読み込めません${lastError ? `: ${lastError}` : ''}`,
+      `The SSH key passphrase is incorrect or the key could not be loaded${lastError ? `: ${lastError}` : ''}`,
     );
   }
 

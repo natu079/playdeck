@@ -49,19 +49,19 @@ function runInventoryList(content: string): Promise<unknown> {
                 .filter(Boolean)
                 .slice(-3)
                 .join('\n');
-              reject(new InputError(`インベントリを解析できません: ${detail || error.message}`));
+              reject(new InputError(`Could not parse inventory: ${detail || error.message}`));
               return;
             }
             try {
               resolve(JSON.parse(stdout));
             } catch {
-              reject(new InputError('インベントリの内容を読み取れませんでした'));
+              reject(new InputError('Could not read the inventory content'));
             }
           },
         );
       } catch (error) {
         void unlink(tempPath).catch(() => {});
-        reject(new InputError(`インベントリを解析できません: ${error instanceof Error ? error.message : String(error)}`));
+        reject(new InputError(`Could not parse inventory: ${error instanceof Error ? error.message : String(error)}`));
       }
     })();
   });
@@ -141,7 +141,7 @@ print(json.dumps(out, default=str))
 
 function parseImported(raw: unknown, extractedGroupVars: Record<string, Record<string, unknown>> = {}): Inventory {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new InputError('インベントリを読み取れませんでした');
+    throw new InputError('Could not read the inventory');
   }
   const data = raw as Record<string, unknown>;
   const meta =
@@ -186,7 +186,7 @@ function parseImported(raw: unknown, extractedGroupVars: Record<string, Record<s
 
   const allHostNames = new Set<string>(Object.keys(hostvars));
   for (const name of hostGroups.keys()) allHostNames.add(name);
-  if (allHostNames.size === 0) throw new InputError('インベントリにホストが見つかりませんでした');
+  if (allHostNames.size === 0) throw new InputError('No hosts found in the inventory');
 
   // グループ変数がホスト変数にも展開されている場合があるので、同じキーはホスト変数から除く
   const groupVarsByName = new Map<string, Record<string, unknown>>();
@@ -271,10 +271,10 @@ function parseImported(raw: unknown, extractedGroupVars: Record<string, Record<s
 
 export async function importInventory(content: unknown, replace: unknown): Promise<InventoryImportResult> {
   if (typeof content !== 'string' || content.trim() === '') {
-    throw new InputError('インベントリの内容を入力してください');
+    throw new InputError('Enter inventory content');
   }
   if (Buffer.byteLength(content, 'utf8') > MAX_IMPORT_BYTES) {
-    throw new InputError('インベントリの内容が大きすぎます（512KBまで）');
+    throw new InputError('Inventory content is too large (max 512KB)');
   }
   const [rawInventory, groupVars] = await Promise.all([
     runInventoryList(content),
