@@ -312,7 +312,7 @@ function generateTaskLines(task: PlaybookTask, indent: string, lookup: ModuleLoo
 }
 
 export function generatePlaybookYaml(
-  playbook: Pick<Playbook, 'name' | 'target' | 'become' | 'tasks'>,
+  playbook: Pick<Playbook, 'name' | 'target' | 'become' | 'tasks' | 'vars'>,
   lookup: ModuleLookup,
 ): string {
   const lines: string[] = [];
@@ -321,6 +321,13 @@ export function generatePlaybookYaml(
   lines.push(`- name: ${q(playbook.name || 'playbook')}`);
   lines.push(`  hosts: ${playbook.target || 'all'}`);
   if (playbook.become) lines.push('  become: true');
+
+  const varsText = (playbook.vars ?? '').replace(/\r\n/g, '\n');
+  const varsLines = varsText.split('\n').filter((line) => line.trim() !== '');
+  if (varsLines.length > 0) {
+    lines.push('  vars:');
+    for (const line of varsLines) lines.push(`    ${line}`);
+  }
 
   if (playbook.tasks.length === 0) {
     lines.push('  tasks: []');

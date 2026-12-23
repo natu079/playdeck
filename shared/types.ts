@@ -55,6 +55,8 @@ export interface Playbook {
   name: string;
   target: string;
   become: boolean;
+  /** Play-level vars as a YAML mapping body (builder mode). */
+  vars?: string;
   mode: PlaybookMode;
   tasks: PlaybookTask[];
   yaml: string;
@@ -77,6 +79,7 @@ export interface PlaybookInput {
   name: string;
   target: string;
   become: boolean;
+  vars?: string;
   mode: PlaybookMode;
   tasks: PlaybookTask[];
   yaml: string;
@@ -86,6 +89,7 @@ export interface PlaybookYamlParseResult {
   name?: string;
   target: string;
   become: boolean;
+  vars?: string;
   tasks: PlaybookTask[];
 }
 
@@ -100,6 +104,7 @@ export interface PlaybookRevisionSummary {
 
 export interface PlaybookRevision extends PlaybookRevisionSummary {
   become: boolean;
+  vars?: string;
   tasks: PlaybookTask[];
   yaml: string;
 }

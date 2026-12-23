@@ -192,6 +192,15 @@
                 </div>
               </div>
 
+              <details class="pb-vars" id="pb-vars-details">
+                <summary>Play vars <span id="pb-vars-badge" class="pb-vars-badge" hidden></span></summary>
+                <div class="field pb-vars-field">
+                  <label for="pb-vars">Play-level variables (YAML mapping body)</label>
+                  <textarea id="pb-vars" rows="4" spellcheck="false" placeholder="env: production&#10;replicas: 2"></textarea>
+                  <p class="hint">Enter the contents of <code>vars:</code> (for example <code>env: production</code> per line). Nested YAML is supported.</p>
+                </div>
+              </details>
+
               <div id="builder-pane" class="builder-pane">
                 <div class="builder-toolbar">
                   <button type="button" id="add-task-btn" class="btn secondary">+ Add Task</button>

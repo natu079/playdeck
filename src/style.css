@@ -1140,6 +1140,45 @@ textarea:focus-visible {
   border-top: 1px solid var(--line);
 }
 
+.pb-vars {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.pb-vars > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+
+.pb-vars > summary:hover {
+  color: var(--ink);
+}
+
+.pb-vars-badge {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.pb-vars-field {
+  margin-top: 8px;
+}
+
+.pb-vars-field textarea {
+  min-height: 92px;
+}
+
 .setting {
   display: flex;
   align-items: center;

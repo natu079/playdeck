@@ -112,6 +112,7 @@ function revisionOut(rev: Omit<PlaybookRevision, 'id' | 'savedAt'> & { savedAt?:
     name: rev.name,
     target: rev.target,
     become: rev.become,
+    vars: rev.vars ?? '',
     mode: rev.mode,
     taskCount: rev.tasks.length,
     tasks: rev.tasks,
@@ -130,11 +131,12 @@ function summarizeRevision(rev: PlaybookRevision): PlaybookRevisionSummary {
   };
 }
 
-function playbookContentKey(playbook: Pick<Playbook, 'name' | 'target' | 'become' | 'mode' | 'tasks' | 'yaml'>): string {
+function playbookContentKey(playbook: Pick<Playbook, 'name' | 'target' | 'become' | 'vars' | 'mode' | 'tasks' | 'yaml'>): string {
   return JSON.stringify({
     name: playbook.name,
     target: playbook.target,
     become: playbook.become,
+    vars: playbook.vars ?? '',
     mode: playbook.mode,
     tasks: playbook.tasks,
     yaml: playbook.mode === 'yaml' ? playbook.yaml : '',
@@ -151,6 +153,7 @@ async function pushRevision(playbook: Playbook): Promise<void> {
       name: playbook.name,
       target: playbook.target,
       become: playbook.become,
+      vars: playbook.vars ?? '',
       mode: playbook.mode,
       taskCount: playbook.tasks.length,
       tasks: playbook.tasks,
@@ -192,6 +195,7 @@ export async function restoreRevision(id: string, revisionId: string): Promise<P
     name: current.name,
     target: targetExists ? revision.target : current.target,
     become: revision.become,
+    vars: revision.vars ?? '',
     mode: revision.mode,
     tasks: revision.tasks,
     yaml: revision.yaml,
@@ -344,14 +348,16 @@ export async function createPlaybook(input?: unknown): Promise<Playbook> {
   const target = inventory.groups[0]?.name ?? 'all';
   const now = new Date().toISOString();
   const tasks: PlaybookTask[] = [];
+  const vars = '';
   const playbook: Playbook = {
     id: randomUUID(),
     name,
     target,
     become: false,
+    vars,
     mode: 'builder',
     tasks,
-    yaml: generatePlaybookYaml({ name, target, become: false, tasks }, () => undefined),
+    yaml: generatePlaybookYaml({ name, target, become: false, vars, tasks }, () => undefined),
     createdAt: now,
     updatedAt: now,
   };
@@ -492,6 +498,7 @@ export async function updatePlaybook(id: string, input: unknown): Promise<Playbo
   const become = body.become === true;
   const mode = body.mode === 'yaml' ? 'yaml' : body.mode === 'builder' ? 'builder' : null;
   if (!mode) throw new InputError('Invalid edit mode');
+  const vars = typeof body.vars === 'string' ? body.vars : mode === 'builder' ? '' : current.vars ?? '';
 
   let defs: Record<string, ModuleDef> = {};
   if (mode === 'builder' && Array.isArray(body.tasks)) {
@@ -518,7 +525,7 @@ export async function updatePlaybook(id: string, input: unknown): Promise<Playbo
   let yaml: string;
   if (mode === 'builder') {
     yaml = generatePlaybookYaml(
-      { name, target, become, tasks },
+      { name, target, become, vars, tasks },
       (moduleName) => defs[moduleName],
     );
   } else {
@@ -532,6 +539,7 @@ export async function updatePlaybook(id: string, input: unknown): Promise<Playbo
     name,
     target,
     become,
+    vars,
     mode,
     tasks,
     yaml,

@@ -60,19 +60,26 @@ const TASK_UNSUPPORTED_KEYS = new Set([
   'first_available_file',
 ]);
 
-const PLAY_SUPPORTED_KEYS = new Set(['name', 'hosts', 'become', 'tasks']);
+const PLAY_SUPPORTED_KEYS = new Set(['name', 'hosts', 'become', 'vars', 'tasks']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function parseYamlDocument(yaml: string): Promise<unknown> {
+function parseYamlDocument(yaml: string): Promise<{ data: unknown; playVars?: string }> {
   return new Promise((resolve, reject) => {
     const python = resolveAnsibleTool('python', 'ANSIBLE_PYTHON');
     const script = `import sys, json, yaml
 try:
     data = yaml.safe_load(sys.stdin.read())
-    out = json.dumps({"ok": True, "data": data}, default=str)
+    payload = {"ok": True, "data": data}
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        play = data[0]
+        if 'vars' in play:
+            play_vars = play.get('vars')
+            if isinstance(play_vars, dict) and play_vars:
+                payload["play_vars"] = yaml.safe_dump(play_vars, default_flow_style=False, sort_keys=False, allow_unicode=True).rstrip('\\n')
+    out = json.dumps(payload, default=str)
 except Exception as exc:
     out = json.dumps({"ok": False, "error": str(exc)})
 print(out)
@@ -91,13 +98,14 @@ print(out)
           const parsed = JSON.parse(stdout || '{}') as {
             ok?: boolean;
             data?: unknown;
+            play_vars?: string;
             error?: string;
           };
           if (!parsed.ok) {
             reject(new InputError(`Could not parse YAML: ${parsed.error ?? 'invalid YAML'}`));
             return;
           }
-          resolve(parsed.data);
+          resolve({ data: parsed.data, ...(parsed.play_vars ? { playVars: parsed.play_vars } : {}) });
         } catch {
           reject(new InputError('Could not parse YAML'));
         }
@@ -332,7 +340,7 @@ export async function parsePlaybookYaml(input: unknown): Promise<PlaybookYamlPar
   if (yaml.trim() === '') throw new InputError('Enter YAML');
   if (yaml.length > MAX_YAML_BYTES) throw new InputError('YAML is too large');
 
-  const doc = await parseYamlDocument(yaml);
+  const { data: doc, playVars } = await parseYamlDocument(yaml);
   if (!Array.isArray(doc) || doc.length === 0) {
     throw new InputError('Playbook YAML must contain a list with one play.');
   }
@@ -354,6 +362,12 @@ export async function parsePlaybookYaml(input: unknown): Promise<PlaybookYamlPar
   const become = play.become === undefined || play.become === null
     ? false
     : booleanValue(play.become, 'become');
+
+  let vars: string | undefined;
+  if (play.vars !== undefined && play.vars !== null) {
+    if (!isRecord(play.vars)) throw new InputError('Play "vars" must be a mapping.');
+    vars = playVars && playVars.trim() !== '' ? playVars : undefined;
+  }
 
   const rawTasks = play.tasks === undefined || play.tasks === null ? [] : play.tasks;
   if (!Array.isArray(rawTasks)) throw new InputError('Play "tasks" must be a list.');
@@ -385,6 +399,7 @@ export async function parsePlaybookYaml(input: unknown): Promise<PlaybookYamlPar
     ...(name ? { name } : {}),
     target,
     become,
+    ...(vars ? { vars } : {}),
     tasks,
   };
 }

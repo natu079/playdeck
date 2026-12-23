@@ -162,6 +162,9 @@ const els = {
   pbDeleteBtn: byId<HTMLButtonElement>('pb-delete-btn'),
   pbTarget: byId<HTMLSelectElement>('pb-target'),
   pbBecome: byId<HTMLInputElement>('pb-become'),
+  pbVarsDetails: byId<HTMLDetailsElement>('pb-vars-details'),
+  pbVars: byId<HTMLTextAreaElement>('pb-vars'),
+  pbVarsBadge: byId('pb-vars-badge'),
   modeBuilderBtn: byId<HTMLButtonElement>('mode-builder-btn'),
   modeYamlBtn: byId<HTMLButtonElement>('mode-yaml-btn'),
 
@@ -976,6 +979,7 @@ function snapshotPlaybook(playbook: Playbook): string {
     name: playbook.name,
     target: playbook.target,
     become: playbook.become,
+    vars: playbook.vars ?? '',
     mode: playbook.mode,
     tasks: playbook.tasks,
     yaml: playbook.mode === 'yaml' ? playbook.yaml : '',
@@ -1747,6 +1751,17 @@ function afterPlaybookChange(structural = false): void {
   }
 }
 
+function updatePlaybookVarsBadge(playbook: Playbook): void {
+  const lines = (playbook.vars ?? '')
+    .split('\n')
+    .filter((line) => {
+      const trimmed = line.trim();
+      return trimmed !== '' && !trimmed.startsWith('#');
+    }).length;
+  els.pbVarsBadge.hidden = lines === 0;
+  els.pbVarsBadge.textContent = lines > 0 ? plural(lines, 'line') : '';
+}
+
 function renderEditorAll(): void {
   const playbook = activePlaybook;
   if (!playbook) return;
@@ -1755,10 +1770,14 @@ function renderEditorAll(): void {
   els.pbFileName.textContent = playbook.name || '…';
   els.pbCrumbName.textContent = playbook.name || '(Untitled)';
   els.pbBecome.checked = playbook.become;
+  els.pbVars.value = playbook.vars ?? '';
+  els.pbVarsDetails.open = (playbook.vars ?? '').trim() !== '';
+  updatePlaybookVarsBadge(playbook);
   renderPlaybookTargetOptions();
   els.pbTarget.value = playbook.target;
 
   const builder = playbook.mode === 'builder';
+  els.pbVarsDetails.hidden = !builder;
   els.builderPane.hidden = !builder;
   els.yamlPane.hidden = builder;
   els.previewCard.hidden = !builder;
@@ -1846,6 +1865,7 @@ async function savePlaybook(silent = false): Promise<Playbook | null> {
     name: playbook.name.trim(),
     target: playbook.target,
     become: playbook.become,
+    vars: playbook.vars ?? '',
     mode: playbook.mode,
     tasks: playbook.tasks,
     yaml: playbook.mode === 'yaml' ? playbook.yaml : '',
@@ -1863,6 +1883,9 @@ async function savePlaybook(silent = false): Promise<Playbook | null> {
     els.pbCrumbName.textContent = saved.name;
     renderPlaybookTargetOptions();
     els.pbTarget.value = saved.target;
+    els.pbVars.value = saved.vars ?? '';
+    els.pbVarsDetails.hidden = saved.mode !== 'builder';
+    updatePlaybookVarsBadge(saved);
     if (saved.mode === 'builder') {
       renderTasks();
     } else {
@@ -1940,6 +1963,7 @@ async function setPlaybookMode(mode: PlaybookMode): Promise<void> {
     if (parsed.name !== undefined) playbook.name = parsed.name;
     playbook.target = parsed.target;
     playbook.become = parsed.become;
+    playbook.vars = parsed.vars ?? '';
     playbook.tasks = parsed.tasks;
     playbook.mode = 'builder';
     playbook.yaml = '';
@@ -3389,6 +3413,13 @@ function bindEvents(): void {
   els.pbBecome.addEventListener('change', () => {
     if (!activePlaybook) return;
     activePlaybook.become = els.pbBecome.checked;
+    afterPlaybookChange(false);
+  });
+
+  els.pbVars.addEventListener('input', () => {
+    if (!activePlaybook || activePlaybook.mode !== 'builder') return;
+    activePlaybook.vars = els.pbVars.value;
+    updatePlaybookVarsBadge(activePlaybook);
     afterPlaybookChange(false);
   });
 
