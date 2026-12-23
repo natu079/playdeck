@@ -320,8 +320,9 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  max-width: 1280px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
   padding: 20px 20px 40px;
 }
 
@@ -1547,7 +1548,12 @@ textarea:focus-visible {
 }
 
 .task-fields {
-  gap: 10px 14px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.task-fields > .span-2 {
+  grid-column: auto;
 }
 
 .task-fields input,
@@ -2485,12 +2491,6 @@ textarea:focus-visible {
 }
 
 /* ---------------------------------------------------------------- responsive */
-
-@media (min-width: 901px) {
-  .task-fields .field-check {
-    padding-top: 27px;
-  }
-}
 
 @media (max-width: 1100px) {
   .pb-bottom-grid {
