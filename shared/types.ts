@@ -82,6 +82,13 @@ export interface PlaybookInput {
   yaml: string;
 }
 
+export interface PlaybookYamlParseResult {
+  name?: string;
+  target: string;
+  become: boolean;
+  tasks: PlaybookTask[];
+}
+
 export interface PlaybookRevisionSummary {
   id: string;
   savedAt: string;

@@ -16,6 +16,7 @@ import { importInventory } from './inventoryImport.ts';
 import { removeHostKeys, scanHostKeys, trustHostKeys } from './knownHosts.ts';
 import { ROOT } from './paths.ts';
 import { getModuleDefs, getModuleSummaries } from './moduleRegistry.ts';
+import { parsePlaybookYaml } from './yamlPlaybook.ts';
 import {
   createPlaybook,
   deletePlaybook,
@@ -299,6 +300,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     }
     if (method === 'GET' && path === '/api/playbooks/importable') {
       sendJson(res, 200, { files: await listImportablePlaybooks() });
+      return;
+    }
+    if (method === 'POST' && path === '/api/playbooks/parse-yaml') {
+      sendJson(res, 200, await parsePlaybookYaml(await readJsonBody(req)));
       return;
     }
     if (method === 'POST' && path === '/api/playbooks/import') {

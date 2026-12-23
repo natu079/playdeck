@@ -187,7 +187,7 @@
                   <span>Run with sudo (become)</span>
                 </label>
                 <div class="mode-switch" role="group" aria-label="Edit mode">
-                  <button type="button" id="mode-builder-btn" class="mode-btn">Builder</button>
+                  <button type="button" id="mode-builder-btn" class="mode-btn" title="Convert YAML edits into builder fields when switching from YAML">Builder</button>
                   <button type="button" id="mode-yaml-btn" class="mode-btn">Edit YAML directly</button>
                 </div>
               </div>
@@ -208,7 +208,7 @@
 
               <div id="yaml-pane" class="yaml-pane" hidden>
                 <div class="builder-toolbar">
-                  <span class="muted">You can edit YAML directly. Switching back to Builder discards manual edits.</span>
+                  <span class="muted">You can edit YAML directly. Switching back to Builder converts your YAML edits into builder fields.</span>
                   <span id="yaml-warnings" class="warnings"></span>
                 </div>
                 <textarea id="yaml-editor" class="yaml-editor" spellcheck="false" wrap="off"></textarea>

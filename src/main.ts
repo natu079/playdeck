@@ -22,6 +22,7 @@ import type {
   PlaybookRevisionSummary,
   PlaybookSummary,
   PlaybookTask,
+  PlaybookYamlParseResult,
   RunKind,
   RunLogChunk,
   RunRecord,
@@ -1906,7 +1907,7 @@ async function deleteActivePlaybook(): Promise<void> {
   }
 }
 
-function setPlaybookMode(mode: PlaybookMode): void {
+async function setPlaybookMode(mode: PlaybookMode): Promise<void> {
   if (!activePlaybook || activePlaybook.mode === mode) return;
 
   if (mode === 'yaml') {
@@ -1916,15 +1917,47 @@ function setPlaybookMode(mode: PlaybookMode): void {
     return;
   }
 
-  const generated = generatePlaybookYaml(activePlaybook, lookupForPlaybook(activePlaybook));
-  if (activePlaybook.yaml.trim() !== generated.trim()) {
-    const confirmed = window.confirm(
-      'Your directly edited YAML will be discarded and replaced with the builder content. Continue?',
-    );
-    if (!confirmed) return;
+  const playbook = activePlaybook;
+  const generated = generatePlaybookYaml(playbook, lookupForPlaybook(playbook));
+  if (playbook.yaml.trim() !== generated.trim()) {
+    let parsed: PlaybookYamlParseResult;
+    try {
+      parsed = await api<PlaybookYamlParseResult>(
+        '/api/playbooks/parse-yaml',
+        jsonRequest('POST', { yaml: playbook.yaml }),
+      );
+    } catch (error) {
+      if (activePlaybook !== playbook) return;
+      const message = errorMessage(error);
+      showPlaybookError(message);
+      showToast(message, 'error');
+      return;
+    }
+    if (activePlaybook !== playbook || playbook.mode !== 'yaml') return;
+    await ensureModuleDefs(parsed.tasks.map((task) => task.module));
+    if (activePlaybook !== playbook || playbook.mode !== 'yaml') return;
+
+    if (parsed.name !== undefined) playbook.name = parsed.name;
+    playbook.target = parsed.target;
+    playbook.become = parsed.become;
+    playbook.tasks = parsed.tasks;
+    playbook.mode = 'builder';
+    playbook.yaml = '';
+    selectedTaskId = parsed.tasks[0]?.id ?? null;
+    for (const key of [...revealedTaskSettings]) {
+      if (!parsed.tasks.some((task) => key.startsWith(`${task.id}:`))) {
+        revealedTaskSettings.delete(key);
+      }
+    }
+    hidePlaybookError();
+    els.applyFromCheckBtn.hidden = true;
+    renderEditorAll();
+    showToast('Converted YAML edits into Builder mode');
+    return;
   }
-  activePlaybook.mode = 'builder';
-  activePlaybook.yaml = generated;
+
+  playbook.mode = 'builder';
+  playbook.yaml = generated;
   renderEditorAll();
 }
 
@@ -3361,8 +3394,8 @@ function bindEvents(): void {
 
   els.pbSaveBtn.addEventListener('click', () => void savePlaybook());
   els.pbDeleteBtn.addEventListener('click', () => void deleteActivePlaybook());
-  els.modeBuilderBtn.addEventListener('click', () => setPlaybookMode('builder'));
-  els.modeYamlBtn.addEventListener('click', () => setPlaybookMode('yaml'));
+  els.modeBuilderBtn.addEventListener('click', () => void setPlaybookMode('builder'));
+  els.modeYamlBtn.addEventListener('click', () => void setPlaybookMode('yaml'));
 
   els.yamlEditor.addEventListener('input', () => {
     if (!activePlaybook || activePlaybook.mode !== 'yaml') return;
