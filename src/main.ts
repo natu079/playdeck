@@ -1212,17 +1212,21 @@ function renderTaskField(
 ): string {
   const id = `tf-${taskIndex}-${field.name}`;
   const raw = getFieldValue(field, task.params);
+  const required = field.required ? '<span class="req">Required</span>' : '';
   const removeBtn = removable
-    ? `<button type="button" class="setting-remove" data-remove-param="${escapeHtml(field.name)}" title="Remove setting" aria-label="Remove ${escapeHtml(field.label)} setting">×</button>`
+    ? `<button type="button" class="setting-remove" data-remove-param="${escapeHtml(field.name)}" title="Remove setting" aria-label="Remove ${escapeHtml(field.label)} setting">Remove</button>`
     : '';
 
   if (field.type === 'boolean') {
-    return `<div class="field field-check">
+    return `<div class="field field-check setting-item">
       <div class="field-head field-check-head">
-        <label class="check" for="${id}">
-          <input type="checkbox" id="${id}" data-param="${escapeHtml(field.name)}" ${raw === true ? 'checked' : ''} />
-          <span>${escapeHtml(field.label)}</span>
-        </label>
+        <div class="setting-label-wrap">
+          <label class="check" for="${id}">
+            <input type="checkbox" id="${id}" data-param="${escapeHtml(field.name)}" ${raw === true ? 'checked' : ''} />
+            <span>${escapeHtml(field.label)}</span>
+          </label>
+          ${required}
+        </div>
         ${removeBtn}
       </div>
       ${field.help ? `<p class="hint">${escapeHtml(field.help)}</p>` : ''}
@@ -1234,7 +1238,6 @@ function renderTaskField(
   const placeholder = escapeHtml(
     field.placeholder ?? (field.type === 'yaml' ? '{"key": "value"} or YAML' : ''),
   );
-  const required = field.required ? '<span class="req">Required</span>' : '';
   let control: string;
 
   if (isTextarea) {
@@ -1256,9 +1259,12 @@ function renderTaskField(
   }
 
   const span = isTextarea ? ' span-2' : '';
-  return `<div class="field${span}">
+  return `<div class="field setting-item${span}">
     <div class="field-head">
-      <label for="${id}">${escapeHtml(field.label)}${required}</label>
+      <div class="setting-label-wrap">
+        <label for="${id}">${escapeHtml(field.label)}</label>
+        ${required}
+      </div>
       ${removeBtn}
     </div>
     ${control}
@@ -1285,6 +1291,7 @@ type AdvancedKey =
 interface AdvancedOptionDef {
   key: AdvancedKey;
   label: string;
+  description: string;
   kind: 'text' | 'textarea' | 'select' | 'checkbox';
   placeholder?: string;
   hint?: string;
@@ -1294,12 +1301,14 @@ const ADVANCED_OPTIONS: AdvancedOptionDef[] = [
   {
     key: 'when',
     label: 'Run condition (when)',
+    description: 'Run this task only when the condition is true',
     kind: 'text',
     placeholder: "ansible_os_family == 'Debian'",
   },
   {
     key: 'loop',
     label: 'Loop items (loop)',
+    description: 'Repeat the task for each item',
     kind: 'textarea',
     placeholder: 'One item per line, e.g.\ngit\ncurl',
     hint: 'One item per line (commas also work). Reference {{ item }} inside parameters.',
@@ -1307,40 +1316,83 @@ const ADVANCED_OPTIONS: AdvancedOptionDef[] = [
   {
     key: 'register',
     label: 'Save result to variable (register)',
+    description: 'Store the task result in a variable',
     kind: 'text',
     placeholder: 'result',
   },
-  { key: 'become', label: 'Per-task sudo (become)', kind: 'select' },
+  {
+    key: 'become',
+    label: 'Per-task sudo (become)',
+    description: 'Override the Playbook sudo setting for this task',
+    kind: 'select',
+  },
   {
     key: 'delegateTo',
     label: 'Delegate to host (delegate_to)',
+    description: 'Run this task on another host',
     kind: 'text',
     placeholder: 'localhost',
   },
-  { key: 'tags', label: 'Tags (comma separated)', kind: 'text', placeholder: 'setup, web' },
+  {
+    key: 'tags',
+    label: 'Tags (comma separated)',
+    description: 'Select the task by tag with --tags / --skip-tags',
+    kind: 'text',
+    placeholder: 'setup, web',
+  },
   {
     key: 'until',
     label: 'Retry until condition (until)',
+    description: 'Retry until this condition is true',
     kind: 'text',
     placeholder: 'result.rc == 0',
   },
-  { key: 'retries', label: 'Retries (retries)', kind: 'text', placeholder: '3' },
-  { key: 'delay', label: 'Retry delay in seconds (delay)', kind: 'text', placeholder: '5' },
+  {
+    key: 'retries',
+    label: 'Retries (retries)',
+    description: 'Number of retry attempts',
+    kind: 'text',
+    placeholder: '3',
+  },
+  {
+    key: 'delay',
+    label: 'Retry delay in seconds (delay)',
+    description: 'Seconds to wait between retries',
+    kind: 'text',
+    placeholder: '5',
+  },
   {
     key: 'changedWhen',
     label: 'Changed condition (changed_when)',
+    description: 'Custom condition for reporting changed',
     kind: 'text',
     placeholder: 'false',
   },
   {
     key: 'failedWhen',
     label: 'Failed condition (failed_when)',
+    description: 'Custom condition for reporting failure',
     kind: 'text',
     placeholder: 'false',
   },
-  { key: 'runOnce', label: 'Run once (run_once)', kind: 'checkbox' },
-  { key: 'noLog', label: 'Hide values in logs (no_log)', kind: 'checkbox' },
-  { key: 'ignoreErrors', label: 'Ignore errors (ignore_errors)', kind: 'checkbox' },
+  {
+    key: 'runOnce',
+    label: 'Run once (run_once)',
+    description: 'Run the task only once per play',
+    kind: 'checkbox',
+  },
+  {
+    key: 'noLog',
+    label: 'Hide values in logs (no_log)',
+    description: 'Do not log parameter values',
+    kind: 'checkbox',
+  },
+  {
+    key: 'ignoreErrors',
+    label: 'Ignore errors (ignore_errors)',
+    description: 'Continue even if the task fails',
+    kind: 'checkbox',
+  },
 ];
 
 function isAdvancedConfigured(task: PlaybookTask, key: AdvancedKey): boolean {
@@ -1385,17 +1437,19 @@ function isAdvancedVisible(task: PlaybookTask, key: AdvancedKey): boolean {
 
 function renderAdvancedField(task: PlaybookTask, option: AdvancedOptionDef, taskIndex: number): string {
   const id = `tf-${taskIndex}-${option.key}`;
-  const removeBtn = `<button type="button" class="setting-remove" data-remove-advanced="${option.key}" title="Remove setting" aria-label="Remove ${escapeHtml(option.label)} setting">×</button>`;
+  const removeBtn = `<button type="button" class="setting-remove" data-remove-advanced="${option.key}" title="Remove setting" aria-label="Remove ${escapeHtml(option.label)} setting">Remove</button>`;
   const hint = option.hint ? `<p class="hint">${escapeHtml(option.hint)}</p>` : '';
 
   if (option.kind === 'checkbox') {
     const checked = task[option.key] === true;
-    return `<div class="field field-check">
+    return `<div class="field field-check setting-item">
       <div class="field-head field-check-head">
-        <label class="check" for="${id}">
-          <input type="checkbox" id="${id}" data-advanced="${option.key}" ${checked ? 'checked' : ''} />
-          <span>${escapeHtml(option.label)}</span>
-        </label>
+        <div class="setting-label-wrap">
+          <label class="check" for="${id}">
+            <input type="checkbox" id="${id}" data-advanced="${option.key}" ${checked ? 'checked' : ''} />
+            <span>${escapeHtml(option.label)}</span>
+          </label>
+        </div>
         ${removeBtn}
       </div>
       ${hint}
@@ -1404,9 +1458,11 @@ function renderAdvancedField(task: PlaybookTask, option: AdvancedOptionDef, task
 
   if (option.kind === 'select') {
     const value = task.become ?? '';
-    return `<div class="field">
+    return `<div class="field setting-item">
       <div class="field-head">
-        <label for="${id}">${escapeHtml(option.label)}</label>
+        <div class="setting-label-wrap">
+          <label for="${id}">${escapeHtml(option.label)}</label>
+        </div>
         ${removeBtn}
       </div>
       <select id="${id}" data-advanced="${option.key}">
@@ -1420,9 +1476,11 @@ function renderAdvancedField(task: PlaybookTask, option: AdvancedOptionDef, task
 
   if (option.kind === 'textarea') {
     const value = (task[option.key] as string | undefined) ?? '';
-    return `<div class="field span-2">
+    return `<div class="field setting-item span-2">
       <div class="field-head">
-        <label for="${id}">${escapeHtml(option.label)}</label>
+        <div class="setting-label-wrap">
+          <label for="${id}">${escapeHtml(option.label)}</label>
+        </div>
         ${removeBtn}
       </div>
       <textarea id="${id}" data-advanced="${option.key}" rows="3" placeholder="${escapeHtml(option.placeholder ?? '')}" spellcheck="false">${escapeHtml(value)}</textarea>
@@ -1431,9 +1489,11 @@ function renderAdvancedField(task: PlaybookTask, option: AdvancedOptionDef, task
   }
 
   const value = (task[option.key] as string | undefined) ?? '';
-  return `<div class="field">
+  return `<div class="field setting-item">
     <div class="field-head">
-      <label for="${id}">${escapeHtml(option.label)}</label>
+      <div class="setting-label-wrap">
+        <label for="${id}">${escapeHtml(option.label)}</label>
+      </div>
       ${removeBtn}
     </div>
     <input type="text" id="${id}" data-advanced="${option.key}" value="${escapeHtml(value)}" placeholder="${escapeHtml(option.placeholder ?? '')}" spellcheck="false" />
@@ -1441,26 +1501,37 @@ function renderAdvancedField(task: PlaybookTask, option: AdvancedOptionDef, task
   </div>`;
 }
 
-function renderSettingAddRow(
+function renderSettingPicker(
   taskIndex: number,
   kind: 'param' | 'advanced',
-  options: Array<{ value: string; label: string }>,
+  options: Array<{ value: string; label: string; help?: string }>,
 ): string {
-  if (options.length === 0) return '';
-  const id = `tf-${taskIndex}-add-${kind}`;
-  const attr = kind === 'param' ? 'data-add-param' : 'data-add-advanced';
-  return `<div class="setting-add-row">
-    <label for="${id}">Add setting</label>
-    <select id="${id}" ${attr}>
-      <option value="">Choose a setting…</option>
-      ${options
-        .map(
-          (option) =>
-            `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`,
-        )
-        .join('')}
-    </select>
-  </div>`;
+  if (options.length === 0) {
+    const label = kind === 'param' ? 'module parameters' : 'advanced settings';
+    return `<p class="hint setting-add-done">All ${label} are already shown.</p>`;
+  }
+  const title = kind === 'param' ? 'Add module parameter' : 'Add advanced setting';
+  const attr = kind === 'param' ? 'data-pick-param' : 'data-pick-advanced';
+  const list = options
+    .map(
+      (option) => `<button type="button" class="setting-option" ${attr}="${escapeHtml(option.value)}">
+        <span class="setting-option-name">${escapeHtml(option.label)}</span>
+        ${option.help ? `<span class="setting-option-help">${escapeHtml(option.help)}</span>` : ''}
+      </button>`,
+    )
+    .join('');
+  return `<details class="setting-picker">
+    <summary>
+      <span class="setting-picker-plus" aria-hidden="true">+</span>
+      <span>${title}</span>
+      <span class="setting-picker-count">${options.length}</span>
+    </summary>
+    <div class="setting-picker-body">
+      <input type="search" id="tf-${taskIndex}-filter-${kind}" class="setting-picker-search" placeholder="Filter by name or description…" aria-label="Filter ${kind === 'param' ? 'module parameters' : 'advanced settings'}" data-setting-filter="${kind}" autocomplete="off" spellcheck="false" />
+      <div class="setting-picker-list">${list}</div>
+      <p class="hint setting-picker-empty" hidden>No matching settings.</p>
+    </div>
+  </details>`;
 }
 
 function focusTaskSetting(taskIndex: number, name: string): void {
@@ -1516,20 +1587,28 @@ function renderTaskDetail(): void {
   const fieldsHtml = visibleFields
     .map((field) => renderTaskField(task, field, index, !field.required))
     .join('');
-  const paramPicker = renderSettingAddRow(
+  const paramPicker = renderSettingPicker(
     index,
     'param',
-    hiddenFields.map((field) => ({ value: field.name, label: field.label })),
+    hiddenFields.map((field) => ({
+      value: field.name,
+      label: field.label,
+      help: field.help ?? `${field.type} parameter`,
+    })),
   );
   const visibleAdvanced = ADVANCED_OPTIONS.filter((option) => isAdvancedVisible(task, option.key));
   const hiddenAdvanced = ADVANCED_OPTIONS.filter((option) => !isAdvancedVisible(task, option.key));
   const advancedHtml = visibleAdvanced
     .map((option) => renderAdvancedField(task, option, index))
     .join('');
-  const advancedPicker = renderSettingAddRow(
+  const advancedPicker = renderSettingPicker(
     index,
     'advanced',
-    hiddenAdvanced.map((option) => ({ value: option.key, label: option.label })),
+    hiddenAdvanced.map((option) => ({
+      value: option.key,
+      label: option.label,
+      help: option.description,
+    })),
   );
   const caution = moduleCaution(task.module);
   const cautionHtml = caution
@@ -1552,7 +1631,10 @@ function renderTaskDetail(): void {
       <div class="task-name-row">
         <div class="field">
           <div class="field-head">
-            <label for="tf-${index}-name">Task name <span class="req">Required</span></label>
+            <div class="setting-label-wrap">
+              <label for="tf-${index}-name">Task name</label>
+              <span class="req">Required</span>
+            </div>
           </div>
           <input type="text" id="tf-${index}-name" data-task-name value="${escapeHtml(task.name)}" placeholder="Task description" spellcheck="false" />
         </div>
@@ -1560,11 +1642,24 @@ function renderTaskDetail(): void {
       </div>
       ${cautionHtml}
       <div class="task-settings-section">
-        ${fieldsHtml ? `<div class="fields task-fields">${fieldsHtml}</div>` : '<p class="hint settings-empty">No module settings.</p>'}
+        <div class="task-settings-head">
+          <div>
+            <div class="task-settings-title">Module settings</div>
+            <p class="task-settings-desc">Only required parameters and parameters you have added are shown.</p>
+          </div>
+          <span class="task-settings-count">${visibleFields.length} shown</span>
+        </div>
+        ${fieldsHtml ? `<div class="fields task-fields">${fieldsHtml}</div>` : '<p class="hint settings-empty">No module settings configured.</p>'}
         ${paramPicker}
       </div>
       <div class="task-settings-section">
-        <div class="task-settings-title">Advanced settings</div>
+        <div class="task-settings-head">
+          <div>
+            <div class="task-settings-title">Advanced settings</div>
+            <p class="task-settings-desc">Optional behavior such as conditions, loops, tags, and retries.</p>
+          </div>
+          <span class="task-settings-count">${visibleAdvanced.length} configured</span>
+        </div>
         ${advancedHtml ? `<div class="fields task-fields">${advancedHtml}</div>` : '<p class="hint settings-empty">No advanced settings configured.</p>'}
         ${advancedPicker}
       </div>
@@ -1845,27 +1940,23 @@ function handleTaskFieldEvent(event: Event): void {
   ) {
     return;
   }
+  if (target instanceof HTMLInputElement && target.dataset.settingFilter) {
+    const picker = target.closest('.setting-picker');
+    if (!picker) return;
+    const query = target.value.trim().toLowerCase();
+    let visible = 0;
+    for (const option of picker.querySelectorAll<HTMLElement>('.setting-option')) {
+      const match = query === '' || (option.textContent ?? '').toLowerCase().includes(query);
+      option.hidden = !match;
+      if (match) visible += 1;
+    }
+    const empty = picker.querySelector<HTMLElement>('.setting-picker-empty');
+    if (empty) empty.hidden = visible > 0;
+    return;
+  }
+
   const task = activePlaybook.tasks.find((item) => item.id === selectedTaskId);
   if (!task) return;
-  const taskIndex = activePlaybook.tasks.indexOf(task);
-
-  if (target instanceof HTMLSelectElement && target.hasAttribute('data-add-param')) {
-    const name = target.value;
-    if (!name) return;
-    revealedTaskSettings.add(taskSettingKey(task.id, 'param', name));
-    renderTaskDetail();
-    focusTaskSetting(taskIndex, name);
-    return;
-  }
-
-  if (target instanceof HTMLSelectElement && target.hasAttribute('data-add-advanced')) {
-    const key = target.value as AdvancedKey;
-    if (!key || !ADVANCED_OPTIONS.some((option) => option.key === key)) return;
-    revealedTaskSettings.add(taskSettingKey(task.id, 'advanced', key));
-    renderTaskDetail();
-    focusTaskSetting(taskIndex, key);
-    return;
-  }
 
   const paramName = target.dataset.param;
   if (paramName) {
@@ -1920,6 +2011,26 @@ function handleTaskActionClick(event: MouseEvent): void {
   const tasks = activePlaybook.tasks;
   const task = tasks.find((item) => item.id === selectedTaskId);
   if (!task) return;
+
+  const pickParamBtn = target.closest<HTMLElement>('[data-pick-param]');
+  if (pickParamBtn) {
+    const paramName = pickParamBtn.dataset.pickParam;
+    if (!paramName) return;
+    revealedTaskSettings.add(taskSettingKey(task.id, 'param', paramName));
+    renderTaskDetail();
+    focusTaskSetting(tasks.indexOf(task), paramName);
+    return;
+  }
+
+  const pickAdvancedBtn = target.closest<HTMLElement>('[data-pick-advanced]');
+  if (pickAdvancedBtn) {
+    const key = pickAdvancedBtn.dataset.pickAdvanced as AdvancedKey;
+    if (!key || !ADVANCED_OPTIONS.some((option) => option.key === key)) return;
+    revealedTaskSettings.add(taskSettingKey(task.id, 'advanced', key));
+    renderTaskDetail();
+    focusTaskSetting(tasks.indexOf(task), key);
+    return;
+  }
 
   const removeParamBtn = target.closest<HTMLElement>('[data-remove-param]');
   if (removeParamBtn) {
