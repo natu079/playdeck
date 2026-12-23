@@ -138,6 +138,7 @@ const els = {
   pingBecomeCheck: byId<HTMLInputElement>('ping-become-check'),
   pingBadge: byId('ping-badge'),
   pingCancel: byId<HTMLButtonElement>('ping-cancel'),
+  pingNotice: byId('ping-notice'),
   pingOutput: byId('ping-output'),
 
   pbListScreen: byId('pb-list-screen'),
@@ -198,6 +199,7 @@ const els = {
   consoleCopyBtn: byId<HTMLButtonElement>('console-copy-btn'),
   consoleDownloadBtn: byId<HTMLButtonElement>('console-download-btn'),
   runSummary: byId('run-summary'),
+  runNotice: byId('run-notice'),
   consoleOutput: byId('console-output'),
   historyList: byId('history-list'),
   historySearch: byId<HTMLInputElement>('history-search'),
@@ -322,12 +324,13 @@ let pingToken: object | null = null;
 let pingLogText = '';
 let pingBecomePassword = '';
 let currentSshPassphrase = '';
+let currentSshPassword = '';
 
 let consoleQuery = '';
 let historyQuery = '';
 let lintAvailable = false;
 let runLimitValue = '';
-let credentialMode: 'sudo' | 'passphrase' = 'sudo';
+let credentialMode: 'sudo' | 'passphrase' | 'ssh-password' = 'sudo';
 let credentialContext:
   | { type: 'playbook'; kind: 'check' | 'apply' }
   | { type: 'ping'; hostName: string }
@@ -878,6 +881,7 @@ async function startPing(hostName: string): Promise<void> {
   const checkBecome = els.pingBecomeCheck.checked;
 
   els.pingTitle.textContent = `接続テスト: ${hostName}`;
+  setPingNotice('');
   renderLog(els.pingOutput, '', '接続テストを開始しています…');
   setBadge(els.pingBadge, 'running', '実行中…');
   els.pingCancel.hidden = false;
@@ -893,6 +897,7 @@ async function startPing(hostName: string): Promise<void> {
         checkBecome,
         becomePassword: checkBecome ? pingBecomePassword : '',
         sshPassphrase: currentSshPassphrase,
+        sshPassword: currentSshPassword,
       }),
     );
     pingRunId = id;
@@ -918,6 +923,8 @@ async function startPing(hostName: string): Promise<void> {
             openCredentialPrompt('passphrase', { type: 'ping', hostName });
           } else if (requiresHostKeyTrust(pingLogText)) {
             void openKnownHostDialog(hostName);
+          } else {
+            handleAuthFailure(pingLogText, { type: 'ping', hostName }, setPingNotice);
           }
         }
       },
@@ -1498,6 +1505,7 @@ async function selectPlaybook(id: string, force = false): Promise<void> {
     resetRunOptions();
     els.applyFromCheckBtn.hidden = true;
     els.runSummary.hidden = true;
+    setRunNotice('');
     hidePlaybookError();
     updatePlaybookScreens();
     renderEditorAll();
@@ -1518,6 +1526,7 @@ async function createNewPlaybook(): Promise<void> {
     resetRunOptions();
     els.applyFromCheckBtn.hidden = true;
     els.runSummary.hidden = true;
+    setRunNotice('');
     hidePlaybookError();
     updatePlaybookScreens();
     renderEditorAll();
@@ -1779,9 +1788,26 @@ const HOSTKEY_PATTERNS = [
   /Host key verification failed/i,
   /No .* host key is known/i,
   /Host key is not known/i,
+  /Using a SSH password instead of a key is not possible because Host Key checking/i,
 ];
 
 const HOSTKEY_CHANGED_PATTERN = /REMOTE HOST IDENTIFICATION HAS CHANGED|Host key for .* has changed/i;
+const SSH_PASSWORD_PROMPT_PATTERN =
+  /Permission denied \([^)]*(?:password|keyboard-interactive)[^)]*\)|Invalid\/incorrect (?:username\/)?password|Permission denied, please try again/i;
+const SSHPASS_MISSING_PATTERN = /must install the sshpass program|sshpass (?:is )?not (?:found|installed)|sshpass: command not found/i;
+const PUBKEY_DENIED_PATTERN = /Permission denied \([^)]*publickey[^)]*\)/i;
+const KEY_FILE_WARNING_PATTERN =
+  /UNPROTECTED PRIVATE KEY FILE|Permissions .* are too open|Load key .*: Permission denied|Load key .*: No such file or directory|Could not resolve hostname|No such file or directory.*IdentityFile/i;
+
+function setRunNotice(message: string): void {
+  els.runNotice.textContent = message;
+  els.runNotice.hidden = message === '';
+}
+
+function setPingNotice(message: string): void {
+  els.pingNotice.textContent = message;
+  els.pingNotice.hidden = message === '';
+}
 
 function requiresBecomePassword(logText: string): boolean {
   return BECOME_PASSWORD_PATTERNS.some((pattern) => pattern.test(logText));
@@ -1805,7 +1831,10 @@ function hideCredentialError(): void {
   els.sudoError.textContent = '';
 }
 
-function openCredentialPrompt(mode: 'sudo' | 'passphrase', context: NonNullable<typeof credentialContext>): void {
+function openCredentialPrompt(
+  mode: 'sudo' | 'passphrase' | 'ssh-password',
+  context: NonNullable<typeof credentialContext>,
+): void {
   credentialMode = mode;
   credentialContext = context;
   hideCredentialError();
@@ -1819,7 +1848,7 @@ function openCredentialPrompt(mode: 'sudo' | 'passphrase', context: NonNullable<
       'パスワードは実行時だけ一時ファイルに保存し、終了時に削除します。履歴には残りません。';
     els.sudoRetryBtn.textContent = 'パスワードで再実行';
     els.sudoPassword.placeholder = 'パスワード';
-  } else {
+  } else if (mode === 'passphrase') {
     els.sudoDialogTitle.textContent = 'SSH鍵のパスフレーズが必要です';
     els.sudoLead.textContent =
       'SSH秘密鍵の復号に失敗しました。パスフレーズを入力すると、同じ内容で再実行します。';
@@ -1828,6 +1857,15 @@ function openCredentialPrompt(mode: 'sudo' | 'passphrase', context: NonNullable<
       'パスフレーズは実行時だけ一時的な ssh-agent に渡し、終了時に破棄します。履歴には残りません。';
     els.sudoRetryBtn.textContent = 'パスフレーズで再実行';
     els.sudoPassword.placeholder = 'パスフレーズ';
+  } else {
+    els.sudoDialogTitle.textContent = 'SSH パスワードが必要です';
+    els.sudoLead.textContent =
+      'SSH の認証に失敗しました。パスワードを入力すると、同じ内容で再実行します。';
+    els.sudoPasswordLabel.textContent = 'SSH パスワード（接続ユーザー）';
+    els.sudoHint.textContent =
+      'パスワードは実行時だけ一時ファイルに保存し、終了時に削除します。履歴には残りません（sshpass が必要です）。';
+    els.sudoRetryBtn.textContent = 'パスワードで再実行';
+    els.sudoPassword.placeholder = 'パスワード';
   }
   els.sudoDialog.showModal();
 }
@@ -1837,6 +1875,56 @@ function closeCredentialPrompt(): void {
   els.sudoPassword.value = '';
   hideCredentialError();
   if (els.sudoDialog.open) els.sudoDialog.close();
+}
+
+function handleAuthFailure(
+  logText: string,
+  context: NonNullable<typeof credentialContext>,
+  setNotice: (message: string) => void,
+): boolean {
+  if (requiresBecomePassword(logText)) {
+    openCredentialPrompt('sudo', context);
+    return true;
+  }
+  if (requiresSshPassphrase(logText)) {
+    openCredentialPrompt('passphrase', context);
+    return true;
+  }
+  if (SSHPASS_MISSING_PATTERN.test(logText)) {
+    setNotice(
+      'SSH パスワード認証には sshpass が必要です。Playdeck の実行環境に「sudo apt install sshpass」または「bash scripts/setup-sshpass.sh」でインストールしてください。',
+    );
+    return true;
+  }
+  if (SSH_PASSWORD_PROMPT_PATTERN.test(logText)) {
+    openCredentialPrompt('ssh-password', context);
+    return true;
+  }
+  if (HOSTKEY_CHANGED_PATTERN.test(logText)) {
+    setNotice(
+      '接続先のホスト鍵が以前と変わっています（known_hosts の既存エントリと不一致）。ホスト鍵を確認してから known_hosts を更新してください。',
+    );
+    return true;
+  }
+  if (requiresHostKeyTrust(logText)) {
+    setNotice(
+      'ホスト鍵が未登録です。「ホスト」タブの「ホスト鍵」からフィンガープリントを確認して登録してください。',
+    );
+    return true;
+  }
+  if (KEY_FILE_WARNING_PATTERN.test(logText)) {
+    setNotice(
+      'SSH 秘密鍵を読み込めませんでした。「SSH秘密鍵のパス」が正しいか、鍵ファイルが Playdeck の実行ユーザーから読めるか（権限は 600 を推奨）確認してください。',
+    );
+    return true;
+  }
+  if (PUBKEY_DENIED_PATTERN.test(logText)) {
+    setNotice(
+      'SSH 公開鍵認証に失敗しました。ホスト設定の「SSH秘密鍵のパス」、鍵ファイルの権限（600）、接続ユーザーの ~/.ssh/authorized_keys を確認してください。パスワード認証を許可しているホストは、SSH パスワードでも接続できます。',
+    );
+    return true;
+  }
+  return false;
 }
 
 async function runPlaybook(
@@ -1865,6 +1953,7 @@ async function runPlaybook(
   els.consoleTitle.textContent = `${RUN_TITLES[kind]}: ${saved.name}`;
   renderLog(els.consoleOutput, '', '実行を開始しています…');
   els.runSummary.hidden = true;
+  setRunNotice('');
   els.applyFromCheckBtn.hidden = true;
   setBadge(els.consoleBadge, 'running', '実行中…');
   els.runCancelBtn.hidden = false;
@@ -1880,6 +1969,7 @@ async function runPlaybook(
     payload.extraVars = els.runExtraVars.value;
     payload.vaultPassword = els.runVaultPassword.value;
     payload.sshPassphrase = currentSshPassphrase;
+    payload.sshPassword = currentSshPassword;
   }
 
   try {
@@ -1905,11 +1995,7 @@ async function runPlaybook(
           els.applyFromCheckBtn.hidden = false;
         }
         if ((info.status === 'failed' || info.status === 'error') && (kind === 'check' || kind === 'apply')) {
-          if (requiresBecomePassword(runLogText)) {
-            openCredentialPrompt('sudo', { type: 'playbook', kind });
-          } else if (requiresSshPassphrase(runLogText)) {
-            openCredentialPrompt('passphrase', { type: 'playbook', kind });
-          }
+          handleAuthFailure(runLogText, { type: 'playbook', kind }, setRunNotice);
         }
       },
       onError: () => {
@@ -2041,6 +2127,7 @@ async function showHistoryEntry(id: string): Promise<void> {
     const entry = await api<RunRecord>(`/api/history/${encodeURIComponent(id)}`);
     runLogText = entry.output.map((chunk) => chunk.text).join('');
     els.applyFromCheckBtn.hidden = true;
+    setRunNotice('');
     renderLog(els.consoleOutput, runLogText, 'ログがありません', consoleQuery);
     renderRunSummary(runLogText);
     els.consoleTitle.textContent = `履歴: ${entry.title}（${KIND_LABELS[entry.kind] ?? entry.kind}）`;
@@ -2832,8 +2919,10 @@ function bindEvents(): void {
     if (mode === 'sudo') {
       if (context?.type === 'ping') pingBecomePassword = value;
       else els.runPassword.value = value;
-    } else {
+    } else if (mode === 'passphrase') {
       currentSshPassphrase = value;
+    } else {
+      currentSshPassword = value;
     }
     closeCredentialPrompt();
     if (context?.type === 'ping') void startPing(context.hostName);

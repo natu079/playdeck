@@ -2891,3 +2891,12 @@ textarea:focus-visible {
     justify-content: flex-end;
   }
 }
+
+.run-notice {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 11.5px;
+  line-height: 1.55;
+}

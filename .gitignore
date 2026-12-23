@@ -9,3 +9,4 @@ data/history.json
 data/revisions.json
 playbooks/
 collections/
+.tools/

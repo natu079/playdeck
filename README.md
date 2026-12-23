@@ -13,7 +13,7 @@ Ansible のインベントリ管理と Playbook 作成・実行を行うロー�
 
 ## 機能
 
-- **ホスト・グループ管理** — SSH / ローカル接続、複数グループ所属、SSH鍵・踏み台（ProxyJump）、ホスト変数・グループ変数、接続テスト
+- **ホスト・グループ管理** — SSH（公開鍵／パスワード認証）・ローカル接続、複数グループ所属、SSH鍵・踏み台（ProxyJump）、ホスト変数・グループ変数、接続テスト
 - **インベントリ** — `data/inventory.yml` を自動生成。INI / YAML インベントリのインポートにも対応
 - **Playbook** — 一覧・作成・編集・削除。`playbooks/<name>.yml` に保存。既存 YAML のインポート対応
 - **対象選択** — すべてのホスト / グループ / 個別ホスト
@@ -23,7 +23,7 @@ Ansible のインベントリ管理と Playbook 作成・実行を行うロー�
 - **YAML 直接編集** — 生成された YAML をそのまま編集可能
 - **検証・実行** — 構文チェック／Lint／`--check --diff`／実行／中止、リアルタイムログ、実行履歴
 - **実行オプション** — 対象の絞り込み（`--limit`）／タグ（`--tags`・`--skip-tags`）／追加変数（`--extra-vars`）／Vault パスワード
-- **認証プロンプト** — sudo パスワードや SSH 鍵パスフレーズが必要なときにダイアログを表示して再実行
+- **認証プロンプト** — sudo パスワード・SSH 鍵パスフレーズ・SSH パスワードが必要なときにダイアログを表示して再実行
 - **ホスト鍵確認** — SSH ホストの鍵を取得してフィンガープリント確認後に `~/.ssh/known_hosts` へ登録
 - **結果サマリー** — PLAY RECAP を解析してホストごとの結果を表示
 - **ログ操作** — 検索ハイライト・コピー・テキスト保存
@@ -48,6 +48,7 @@ npm start
 
 `http://127.0.0.1:8788` を開きます。
 `.venv/bin/ansible-playbook` が無い場合は PATH 上の `ansible-playbook` を使います（`ANSIBLE_PLAYBOOK=/path/to/ansible-playbook` で指定可）。
+`npm run setup:ansible` は可能なら SSH パスワード認証用の `sshpass` も `.tools/bin/` に用意します（単独実行は `bash scripts/setup-sshpass.sh`）。
 
 開発時は API とフロントを同時に起動:
 
@@ -126,8 +127,10 @@ sudo loginctl enable-linger $(id -un)
 
 - 「+ ホストを追加」から登録。グループは **複数選択可**
 - 接続方式は **SSH** か **ローカル**。SSH のときアドレス・ユーザー・ポート・秘密鍵・踏み台（ProxyJump）を設定
+- **SSH 認証** — 公開鍵認証は秘密鍵パスを指定（空欄なら `~/.ssh/id_*` の既定鍵）。パスワード認証のホストは秘密鍵を空欄にし、接続テスト／実行時に表示されるダイアログから SSH パスワードを入力（要 `sshpass`）
+- 初回接続の前に **ホスト鍵** を確認して `~/.ssh/known_hosts` へ登録してください。SSH パスワード認証でもホスト鍵の登録が必要です
 - **ホスト変数** / **グループ変数**（グループ名横の ✎）を `key: value` の1行形式で編集
-- **接続テスト** — `ping`・Python バージョン・（チェック時）sudo 可否を確認。sudo が必要ならパスワードダイアログが表示される
+- **接続テスト** — `ping`・Python バージョン・（「sudoも確認」チェック時）sudo 可否を確認。sudo や SSH パスワードが必要ならダイアログが表示される
 - **ホスト鍵** — SSH ホストの鍵を取得してフィンガープリントを表示し、信頼して `~/.ssh/known_hosts` に登録
 - **インポート** — INI / YAML インベントリを貼り付けまたはファイル選択で取り込み（追加・上書き／全置換を選択可）
 
@@ -155,7 +158,8 @@ sudo loginctl enable-linger $(id -un)
   - 実行タグ / 除外タグ: `--tags` / `--skip-tags`
   - 追加変数: YAML / JSON で入力し `--extra-vars @file` として渡す
   - Vault パスワード: `--vault-password-file` 用の一時ファイルを作成（終了時に削除）
-- sudo パスワードや SSH 鍵パスフレーズが不足・誤りで失敗した場合、入力ダイアログを表示して同じ操作を再実行
+- sudo パスワード・SSH 鍵パスフレーズ・SSH パスワードが不足・誤りで失敗した場合、入力ダイアログを表示して同じ操作を再実行（SSH パスワードには `sshpass` が必要）
+- ホスト鍵未登録・鍵ファイルの権限不足・`authorized_keys` 未登録などの接続エラーは、ログ上部のメッセージで対処方法を表示
 - 実行ログはリアルタイム表示。検索ハイライト・コピー・テキスト保存、中止ボタンあり
 - 終了後は PLAY RECAP のサマリーを表示。実行履歴は検索可能で、クリックすると過去ログを再表示
 
@@ -164,6 +168,7 @@ sudo loginctl enable-linger $(id -un)
 - `data/` — インベントリ・Playbook 定義・実行履歴・変更履歴（`inventory.json` / `inventory.yml` / `playbooks.json` / `history.json` / `revisions.json`）
 - `playbooks/` — 保存した Playbook YAML
 - `.runs/` — 実行ごとの一時ファイル
+- `.tools/` — setup スクリプトが用意した実行補助ツール（`sshpass` など。Git 管理外）
 - `~/.ssh/known_hosts` — ホスト鍵の登録先（SSH ホストのみ）
 - `install.sh` / `update.sh` — systemd のインストール・更新スクリプト
 
@@ -177,4 +182,6 @@ sudo loginctl enable-linger $(id -un)
 - ホスト変数・グループ変数は `key: value` の1行形式のみ対応です（ネスト構造は YAML 直接編集・インベントリ手動編集が必要）
 - インベントリは静的のみ対応です（動的インベントリプラグインには未対応）。`ansible-inventory --list` で展開できる INI / YAML を取り込めます
 - `template` を使う場合、テンプレートは `playbooks/` からの相対パスに手動で置いてください
+- SSH パスワード認証には `sshpass` が必要です（`npm run setup:ansible` または `bash scripts/setup-sshpass.sh` で `.tools/bin/` に用意。手動なら `sudo apt install sshpass` など）
+- 公開鍵認証では、登録した秘密鍵が接続ユーザーの `~/.ssh/authorized_keys` に登録されている必要があります（鍵ファイルの権限は 600 推奨）
 - 対象 OS やモジュールの前提条件（Python・権限・接続方式など）は Ansible 本体の仕様に従います

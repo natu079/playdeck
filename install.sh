@@ -274,6 +274,8 @@ if [ "$UPDATE" -eq 1 ]; then
   as_service_user npm install
   if [ ! -x "$PROJECT_DIR/.venv/bin/ansible-playbook" ] || [ ! -x "$PROJECT_DIR/.venv/bin/ansible-lint" ]; then
     as_service_user bash "$PROJECT_DIR/scripts/setup-ansible.sh"
+  elif ! command -v sshpass >/dev/null 2>&1 && [ ! -x "$PROJECT_DIR/.tools/bin/sshpass" ]; then
+    as_service_user bash "$PROJECT_DIR/scripts/setup-sshpass.sh" || true
   fi
 
   echo "[3/4] Building Playdeck..."

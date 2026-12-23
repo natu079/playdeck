@@ -398,8 +398,13 @@ async function prepareSshAgent(run: ActiveRun, passphrase: string, hosts: Invent
   }
 }
 
-async function writeVarsFile(run: ActiveRun, dir: string, vars: Record<string, string>): Promise<string> {
-  const path = join(dir, 'vars.json');
+async function writeVarsFile(
+  run: ActiveRun,
+  dir: string,
+  vars: Record<string, string>,
+  fileName = 'vars.json',
+): Promise<string> {
+  const path = join(dir, fileName);
   await writeFile(path, JSON.stringify(vars), { mode: 0o600 });
   run.cleanupPaths.push(path);
   return path;
@@ -412,6 +417,7 @@ async function createPingRun(input: unknown): Promise<{ id: string }> {
   const checkBecome = body.checkBecome === true;
   const becomePassword = typeof body.becomePassword === 'string' ? body.becomePassword : '';
   const sshPassphrase = typeof body.sshPassphrase === 'string' ? body.sshPassphrase : '';
+  const sshPassword = typeof body.sshPassword === 'string' ? body.sshPassword : '';
 
   const inventory = await getInventory();
   const host = findHost(inventory, hostName);
@@ -469,6 +475,15 @@ async function createPingRun(input: unknown): Promise<{ id: string }> {
     const varsPath = await writeVarsFile(run, dir, { ansible_become_password: becomePassword });
     args.push('-e', `@${varsPath}`);
   }
+  if (sshPassword !== '') {
+    const sshVarsPath = await writeVarsFile(
+      run,
+      dir,
+      { ansible_password: sshPassword, ansible_ssh_pass: sshPassword },
+      'ssh_vars.json',
+    );
+    args.push('-e', `@${sshVarsPath}`);
+  }
   const id = launchRun(run, ansible.binary, args, dir);
   return { id };
 }
@@ -515,6 +530,7 @@ async function createPlaybookRun(input: unknown): Promise<{ id: string }> {
   const becomePassword = typeof body.becomePassword === 'string' ? body.becomePassword : '';
   const vaultPassword = typeof body.vaultPassword === 'string' ? body.vaultPassword : '';
   const sshPassphrase = typeof body.sshPassphrase === 'string' ? body.sshPassphrase : '';
+  const sshPassword = typeof body.sshPassword === 'string' ? body.sshPassword : '';
   const extraVarsRaw = typeof body.extraVars === 'string' ? body.extraVars : '';
   if (extraVarsRaw.length > 64 * 1024) throw new InputError('追加変数が大きすぎます（64KBまで）');
 
@@ -559,6 +575,15 @@ async function createPlaybookRun(input: unknown): Promise<{ id: string }> {
   if (becomePassword !== '') {
     const varsPath = await writeVarsFile(run, dir, { ansible_become_password: becomePassword });
     args.push('-e', `@${varsPath}`);
+  }
+  if (sshPassword !== '') {
+    const sshVarsPath = await writeVarsFile(
+      run,
+      dir,
+      { ansible_password: sshPassword, ansible_ssh_pass: sshPassword },
+      'ssh_vars.json',
+    );
+    args.push('-e', `@${sshVarsPath}`);
   }
   if (extraVarsRaw.trim() !== '') {
     const extraPath = join(dir, 'extra_vars.yml');

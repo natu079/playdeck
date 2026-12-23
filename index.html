@@ -117,6 +117,7 @@
               <button type="button" id="ping-cancel" class="btn tiny danger-ghost" hidden>中止</button>
             </div>
           </div>
+          <div id="ping-notice" class="run-notice" hidden></div>
           <pre id="ping-output" class="code console"></pre>
         </section>
       </section>
@@ -293,6 +294,7 @@
                   <button type="button" id="console-download-btn" class="btn tiny secondary">保存</button>
                 </div>
                 <div id="run-summary" class="run-summary" hidden></div>
+                <div id="run-notice" class="run-notice" hidden></div>
                 <pre id="console-output" class="code console"></pre>
               </section>
             </div>
@@ -349,7 +351,7 @@
             <div class="field ssh-only">
               <label for="host-keyfile">SSH 秘密鍵のパス（任意）</label>
               <input type="text" id="host-keyfile" placeholder="~/.ssh/id_ed25519" spellcheck="false" />
-              <p class="hint">空欄なら SSH エージェントや既定の鍵を使います。</p>
+              <p class="hint">空欄なら <code>~/.ssh/id_*</code> の既定の鍵を使います。systemd サービスはログイン中の ssh-agent を引き継がないため、暗号化された鍵は実行時にパスフレーズ入力ダイアログが表示されます。パスワード認証のホストは鍵を空欄にして実行できます（要 sshpass）。</p>
             </div>
             <div class="field ssh-only span-2">
               <label for="host-proxy-jump">踏み台（ProxyJump・任意）</label>

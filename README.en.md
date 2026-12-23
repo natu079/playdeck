@@ -13,7 +13,7 @@ linting, `--check --diff`, and playbooks from your browser.
 
 ## Features
 
-- **Host and group management** — SSH / local connections, multiple groups per host, SSH keys, jump hosts (ProxyJump), host variables and group variables, connection tests
+- **Host and group management** — SSH (public key / password authentication) and local connections, multiple groups per host, SSH keys, jump hosts (ProxyJump), host variables and group variables, connection tests
 - **Inventory** — Generates `data/inventory.yml` automatically. Also imports INI / YAML inventories
 - **Playbooks** — List, create, edit, and delete. Saved to `playbooks/<name>.yml`. Imports existing YAML files
 - **Target selection** — All hosts / group / individual host
@@ -23,7 +23,7 @@ linting, `--check --diff`, and playbooks from your browser.
 - **Direct YAML editing** — Edit the generated YAML directly
 - **Verification and execution** — Syntax check / lint / `--check --diff` / run / cancel, live logs, run history
 - **Run options** — Limit targets (`--limit`), tags (`--tags` / `--skip-tags`), extra vars (`--extra-vars`), Vault password
-- **Credential prompts** — Shows a dialog to enter a sudo password or SSH key passphrase and retries when either is needed
+- **Credential prompts** — Shows a dialog to enter a sudo password, SSH key passphrase, or SSH password when needed and retries
 - **Host key verification** — Fetches SSH host keys, shows fingerprints, and adds trusted keys to `~/.ssh/known_hosts`
 - **Result summary** — Parses PLAY RECAP and shows per-host results
 - **Log tools** — Search highlighting, copy, and save to text
@@ -48,6 +48,7 @@ npm start
 
 Open `http://127.0.0.1:8788`.
 If `.venv/bin/ansible-playbook` is not available, Playdeck uses `ansible-playbook` from `PATH` (or set `ANSIBLE_PLAYBOOK=/path/to/ansible-playbook`).
+`npm run setup:ansible` also prepares `sshpass` in `.tools/bin/` for SSH password authentication when possible (run `bash scripts/setup-sshpass.sh` separately).
 
 For development, start the API and frontend together:
 
@@ -129,8 +130,10 @@ Limitations:
 
 - Add hosts with "+ Add host". Multiple groups can be selected.
 - Connection type is **SSH** or **Local**. For SSH, set address, user, port, private key, and jump host (ProxyJump).
+- **SSH authentication** — For public key authentication, set the private key path (leave empty to use the default `~/.ssh/id_*` keys). For password-authenticated hosts, leave the key empty and enter the SSH password in the dialog shown during connection tests / runs (requires `sshpass`).
+- Before the first connection, open **Host key**, verify the fingerprint, and add it to `~/.ssh/known_hosts`. SSH password authentication also requires a trusted host key.
 - Edit **host variables** and **group variables** (✎ next to the group name) as one `key: value` per line.
-- **Connection test** — Runs `ping`, shows the Python version, and (when enabled) checks sudo availability. If sudo needs a password, a password dialog appears.
+- **Connection test** — Runs `ping`, shows the Python version, and (when "sudoも確認" is checked) checks sudo availability. If a sudo or SSH password is needed, a dialog appears.
 - **Host key** — Fetches the SSH host key, shows its fingerprint, and adds it to `~/.ssh/known_hosts` once trusted.
 - **Import** — Paste or choose an INI / YAML inventory file (merge/overwrite or replace everything).
 
@@ -158,7 +161,8 @@ Limitations:
   - Run tags / skip tags: `--tags` / `--skip-tags`
   - Extra vars: enter YAML / JSON, passed via `--extra-vars @file`
   - Vault password: creates a temporary file for `--vault-password-file` (deleted after the run)
-- If a run fails because a sudo password or SSH key passphrase is missing or wrong, a dialog appears and the operation is retried.
+- If a run fails because a sudo password, SSH key passphrase, or SSH password is missing or wrong, a dialog appears and the operation is retried (SSH passwords require `sshpass`).
+- Connection errors such as an untrusted host key, unsafe key file permissions, or a key missing from `authorized_keys` show a hint above the log.
 - Logs stream live. Search highlighting, copy, save to text, and cancel are available.
 - After completion, a PLAY RECAP summary is shown. Run history is searchable; click an entry to reopen its log.
 
@@ -167,6 +171,7 @@ Limitations:
 - `data/` — inventory, playbook definitions, run history, revisions (`inventory.json` / `inventory.yml` / `playbooks.json` / `history.json` / `revisions.json`)
 - `playbooks/` — saved Playbook YAML files
 - `.runs/` — temporary files for each run
+- `.tools/` — helper tools prepared by the setup scripts (such as `sshpass`; not tracked by Git)
 - `~/.ssh/known_hosts` — where trusted host keys are stored (SSH hosts only)
 - `install.sh` / `update.sh` — systemd install and update scripts
 
@@ -180,4 +185,6 @@ Limitations:
 - Host and group variables only support one `key: value` per line (nested structures require direct YAML editing).
 - Only static inventories are supported (dynamic inventory plugins are not supported). INI / YAML inventories that `ansible-inventory --list` can parse can be imported.
 - When using `template`, place template files manually under `playbooks/` and reference them with relative paths.
+- SSH password authentication requires `sshpass` (prepared in `.tools/bin/` by `npm run setup:ansible` or `bash scripts/setup-sshpass.sh`; alternatively install it manually, e.g. `sudo apt install sshpass`).
+- With public key authentication, the configured private key must be registered in the target user's `~/.ssh/authorized_keys` (file permissions of 600 are recommended).
 - Target OS and module prerequisites (Python, privileges, connection methods, etc.) follow Ansible's own requirements.
