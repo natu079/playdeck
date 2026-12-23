@@ -24,7 +24,7 @@ linting, `--check --diff`, and playbooks from your browser.
 - **Verification and execution** — Syntax check / lint / `--check --diff` / run / cancel, live logs, run history
 - **Run options** — Limit targets (`--limit`), tags (`--tags` / `--skip-tags`), extra vars (`--extra-vars`), Vault password
 - **Credential prompts** — Shows a dialog to enter a sudo password, SSH key passphrase, or SSH password when needed and retries
-- **Host key verification** — Fetches SSH host keys, shows fingerprints, and adds trusted keys to `~/.ssh/known_hosts`
+- **Host key verification** — Fetches SSH host keys, shows fingerprints, and adds trusted keys to `~/.ssh/known_hosts` (preferred key selected by default, other keys collapsed, trusted keys can be removed)
 - **Result summary** — Parses PLAY RECAP and shows per-host results
 - **Log tools** — Search highlighting, copy, and save to text
 - **Run history** — Saved, searchable, and click to reopen past logs (keeps the last 200 runs)
@@ -133,8 +133,8 @@ Limitations:
 - **SSH authentication** — For public key authentication, set the private key path (leave empty to use the default `~/.ssh/id_*` keys). For password-authenticated hosts, leave the key empty and enter the SSH password in the dialog shown during connection tests / runs (requires `sshpass`).
 - Before the first connection, open **Host key**, verify the fingerprint, and add it to `~/.ssh/known_hosts`. SSH password authentication also requires a trusted host key.
 - Edit **host variables** and **group variables** (✎ next to the group name) as one `key: value` per line.
-- **Connection test** — Runs `ping`, shows the Python version, and (when "sudoも確認" is checked) checks sudo availability. If a sudo or SSH password is needed, a dialog appears.
-- **Host key** — Fetches the SSH host key, shows its fingerprint, and adds it to `~/.ssh/known_hosts` once trusted.
+- **Connection test** — Runs `ping`, shows the Python version, and (when "sudoも確認" is checked) checks sudo availability. If a sudo or SSH password is needed, a dialog appears (localized sudo error messages such as Japanese are detected as well).
+- **Host key** — Fetches the SSH host keys and shows their fingerprints. Usually registering only the "recommended" key (such as ssh-ed25519) is enough. Other keys can be selected from the collapsed list, and trusted keys can be removed from `~/.ssh/known_hosts` with "削除".
 - **Import** — Paste or choose an INI / YAML inventory file (merge/overwrite or replace everything).
 
 ### Playbooks

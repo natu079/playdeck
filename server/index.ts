@@ -13,7 +13,7 @@ import {
   updateHost,
 } from './inventory.ts';
 import { importInventory } from './inventoryImport.ts';
-import { scanHostKeys, trustHostKeys } from './knownHosts.ts';
+import { removeHostKeys, scanHostKeys, trustHostKeys } from './knownHosts.ts';
 import { ROOT } from './paths.ts';
 import { getModuleDefs, getModuleSummaries } from './moduleRegistry.ts';
 import {
@@ -240,8 +240,23 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         sendJson(res, 200, await scanHostKeys(host));
         return;
       }
-      if (method === 'POST') {
-        sendJson(res, 200, await trustHostKeys(host));
+      if (method === 'POST' || method === 'DELETE') {
+        const body = await readJsonBody(req);
+        const rawKeys =
+          body && typeof body === 'object' ? (body as Record<string, unknown>).keys : undefined;
+        if (
+          rawKeys !== undefined &&
+          (!Array.isArray(rawKeys) || rawKeys.some((key) => typeof key !== 'string'))
+        ) {
+          throw new InputError('keys は文字列の配列で指定してください');
+        }
+        const keyIds =
+          rawKeys === undefined ? undefined : (rawKeys as string[]).map((key) => key.trim()).filter(Boolean);
+        if (method === 'POST') {
+          sendJson(res, 200, await trustHostKeys(host, keyIds));
+        } else {
+          sendJson(res, 200, await removeHostKeys(host, keyIds ?? []));
+        }
         return;
       }
     }

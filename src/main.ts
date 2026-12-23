@@ -13,6 +13,7 @@ import type {
   Inventory,
   InventoryHost,
   InventoryImportResult,
+  KnownHostKey,
   KnownHostScan,
   Playbook,
   PlaybookInput,
@@ -1774,6 +1775,11 @@ const BECOME_PASSWORD_PATTERNS = [
   /3 incorrect password attempts/i,
   /a terminal is required to read the password/i,
   /sudo:.*(?:password|tty)/i,
+  /sudo:.*パスワード/,
+  /パスワードが必要です/,
+  /パスワード入力が必要/,
+  /[0-9]+ 回間違ったパスワード/,
+  /間違ったパスワード/,
 ];
 
 const SSH_PASSPHRASE_PATTERNS = [
@@ -2170,6 +2176,59 @@ async function saveGroupVars(): Promise<void> {
   }
 }
 
+const HOSTKEY_TYPE_ORDER = [
+  'ssh-ed25519',
+  'ecdsa-sha2-nistp256',
+  'ecdsa-sha2-nistp384',
+  'ecdsa-sha2-nistp521',
+  'ssh-rsa',
+];
+
+function hostKeyOrder(key: KnownHostKey, preferredId: string | null): number {
+  if (key.id === preferredId) return -1;
+  const index = HOSTKEY_TYPE_ORDER.indexOf(key.type);
+  return index === -1 ? HOSTKEY_TYPE_ORDER.length : index;
+}
+
+function renderHostKeyItem(
+  key: KnownHostKey,
+  preferredId: string | null,
+  checkedByDefault: boolean,
+): string {
+  const isPreferred = key.id === preferredId;
+  const control = key.trusted
+    ? ''
+    : `<input type="checkbox" class="hostkey-check" data-hostkey-check="${escapeHtml(key.id)}"${checkedByDefault ? ' checked' : ''} aria-label="${escapeHtml(key.type)} を登録" />`;
+  const removeBtn = key.trusted
+    ? `<div class="hostkey-item-actions"><button type="button" class="btn tiny secondary danger-ghost" data-hostkey-remove="${escapeHtml(key.id)}">削除</button></div>`
+    : '';
+  return `<div class="hostkey-item${key.trusted ? ' is-trusted' : ''}">
+    <div class="hostkey-head">
+      <label class="hostkey-label">
+        ${control}
+        <span class="hostkey-type">${escapeHtml(key.type)}</span>
+        ${isPreferred ? '<span class="hostkey-rec">推奨</span>' : ''}
+      </label>
+      ${key.trusted ? '<span class="hostkey-state trusted">登録済み</span>' : '<span class="hostkey-state untrusted">未登録</span>'}
+    </div>
+    <div class="hostkey-fp">${escapeHtml(key.fingerprint)}</div>
+    ${removeBtn}
+  </div>`;
+}
+
+function syncHostkeyTrustButton(): void {
+  const boxes = Array.from(els.hostkeyList.querySelectorAll<HTMLInputElement>('.hostkey-check'));
+  if (boxes.length === 0) {
+    els.hostkeyTrustBtn.disabled = true;
+    els.hostkeyTrustBtn.textContent = '登録済み';
+    return;
+  }
+  const selected = boxes.filter((box) => box.checked).length;
+  els.hostkeyTrustBtn.disabled = selected === 0;
+  els.hostkeyTrustBtn.textContent =
+    selected === 0 ? '登録する鍵を選択してください' : `選択した鍵を登録（${selected}件）`;
+}
+
 function renderKnownHostScan(scan: KnownHostScan): void {
   els.hostkeyTitle.textContent = `ホスト鍵の確認: ${scan.host}`;
   els.hostkeyTarget.textContent = `${scan.address}:${scan.port}`;
@@ -2177,22 +2236,34 @@ function renderKnownHostScan(scan: KnownHostScan): void {
   if (scan.keys.length === 0) {
     els.hostkeyList.innerHTML = '<p class="hint">ホスト鍵を取得できませんでした。</p>';
     els.hostkeyTrustBtn.disabled = true;
+    els.hostkeyTrustBtn.textContent = '登録できません';
     return;
   }
-  const allTrusted = scan.keys.every((key) => key.trusted);
-  els.hostkeyList.innerHTML = scan.keys
-    .map(
-      (key) => `<div class="hostkey-item">
-        <div class="hostkey-head">
-          <span class="hostkey-type">${escapeHtml(key.type)}</span>
-          <span class="hostkey-state ${key.trusted ? 'trusted' : 'untrusted'}">${key.trusted ? '登録済み' : '未登録'}</span>
-        </div>
-        <div class="hostkey-fp">${escapeHtml(key.fingerprint)}</div>
-      </div>`,
+  const sorted = [...scan.keys].sort(
+    (a, b) =>
+      hostKeyOrder(a, scan.preferredId) - hostKeyOrder(b, scan.preferredId) ||
+      a.type.localeCompare(b.type),
+  );
+  const primary = sorted[0];
+  const visible = sorted.filter(
+    (key, index) => index === 0 || key.trusted || key.id === scan.preferredId,
+  );
+  const hidden = sorted.filter((key) => !visible.includes(key));
+  const visibleHtml = visible
+    .map((key) =>
+      renderHostKeyItem(key, scan.preferredId, key.id === (scan.preferredId ?? primary?.id ?? key.id)),
     )
     .join('');
-  els.hostkeyTrustBtn.disabled = allTrusted;
-  els.hostkeyTrustBtn.textContent = allTrusted ? '登録済み' : '信頼して登録';
+  const hiddenHtml = hidden.length
+    ? `<details class="hostkey-more">
+        <summary>ほかの鍵を表示（${hidden.length}件）</summary>
+        <div class="hostkey-more-list">${hidden
+          .map((key) => renderHostKeyItem(key, scan.preferredId, false))
+          .join('')}</div>
+      </details>`
+    : '';
+  els.hostkeyList.innerHTML = `${visibleHtml}${hiddenHtml}`;
+  syncHostkeyTrustButton();
 }
 
 async function openKnownHostDialog(hostName: string): Promise<void> {
@@ -2202,7 +2273,7 @@ async function openKnownHostDialog(hostName: string): Promise<void> {
   els.hostkeyList.innerHTML = '<p class="hint">ホストから鍵を取得しています…</p>';
   els.hostkeyError.hidden = true;
   els.hostkeyTrustBtn.disabled = true;
-  els.hostkeyTrustBtn.textContent = '信頼して登録';
+  els.hostkeyTrustBtn.textContent = '確認中…';
   if (!els.hostkeyDialog.open) els.hostkeyDialog.showModal();
   try {
     const scan = await api<KnownHostScan>(`/api/hosts/${encodeURIComponent(hostName)}/known-host`);
@@ -2213,27 +2284,64 @@ async function openKnownHostDialog(hostName: string): Promise<void> {
     els.hostkeyList.innerHTML = '';
     els.hostkeyError.textContent = errorMessage(error);
     els.hostkeyError.hidden = false;
+    els.hostkeyTrustBtn.disabled = true;
+    els.hostkeyTrustBtn.textContent = '登録できません';
   }
 }
 
 async function trustKnownHosts(): Promise<void> {
   const hostName = knownHostDialogHost;
   if (!hostName) return;
+  const keys = Array.from(
+    els.hostkeyList.querySelectorAll<HTMLInputElement>('.hostkey-check:checked'),
+  )
+    .map((box) => box.dataset.hostkeyCheck ?? '')
+    .filter(Boolean);
+  if (keys.length === 0) return;
   els.hostkeyTrustBtn.disabled = true;
+  els.hostkeyError.hidden = true;
   try {
     const scan = await api<KnownHostScan>(
       `/api/hosts/${encodeURIComponent(hostName)}/known-host`,
-      jsonRequest('POST', {}),
+      jsonRequest('POST', { keys }),
     );
     renderKnownHostScan(scan);
-    showToast(`ホスト鍵を ~/.ssh/known_hosts に登録しました`);
+    showToast(
+      keys.length === 1
+        ? 'ホスト鍵を ~/.ssh/known_hosts に登録しました'
+        : `ホスト鍵 ${keys.length}件を ~/.ssh/known_hosts に登録しました`,
+    );
     els.hostkeyDialog.close();
     knownHostDialogHost = null;
     void startPing(hostName);
   } catch (error) {
     els.hostkeyError.textContent = errorMessage(error);
     els.hostkeyError.hidden = false;
-    els.hostkeyTrustBtn.disabled = false;
+    syncHostkeyTrustButton();
+  }
+}
+
+async function removeKnownHostKey(keyId: string): Promise<void> {
+  const hostName = knownHostDialogHost;
+  if (!hostName) return;
+  const button = Array.from(
+    els.hostkeyList.querySelectorAll<HTMLButtonElement>('[data-hostkey-remove]'),
+  ).find((item) => item.dataset.hostkeyRemove === keyId);
+  if (button) button.disabled = true;
+  els.hostkeyError.hidden = true;
+  try {
+    const scan = await api<KnownHostScan>(
+      `/api/hosts/${encodeURIComponent(hostName)}/known-host`,
+      jsonRequest('DELETE', { keys: [keyId] }),
+    );
+    if (knownHostDialogHost !== hostName) return;
+    renderKnownHostScan(scan);
+    showToast('ホスト鍵を ~/.ssh/known_hosts から削除しました');
+  } catch (error) {
+    if (knownHostDialogHost !== hostName) return;
+    els.hostkeyError.textContent = errorMessage(error);
+    els.hostkeyError.hidden = false;
+    if (button) button.disabled = false;
   }
 }
 
@@ -2783,6 +2891,23 @@ function bindEvents(): void {
     if (event.target === els.hostkeyDialog) closeKnownHostDialog();
   });
   els.hostkeyTrustBtn.addEventListener('click', () => void trustKnownHosts());
+  els.hostkeyList.addEventListener('change', (event) => {
+    if (event.target instanceof HTMLInputElement && event.target.classList.contains('hostkey-check')) {
+      syncHostkeyTrustButton();
+    }
+  });
+  els.hostkeyList.addEventListener('click', (event) => {
+    const button =
+      event.target instanceof Element
+        ? event.target.closest<HTMLButtonElement>('[data-hostkey-remove]')
+        : null;
+    const keyId = button?.dataset.hostkeyRemove;
+    if (!button || !keyId || button.disabled) return;
+    const type =
+      button.closest('.hostkey-item')?.querySelector('.hostkey-type')?.textContent ?? 'ホスト鍵';
+    if (!window.confirm(`${type} を ~/.ssh/known_hosts から削除しますか？`)) return;
+    void removeKnownHostKey(keyId);
+  });
   els.pingCancel.addEventListener('click', () => void cancelPing());
 
   // ---- run options / console tools

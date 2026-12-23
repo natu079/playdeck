@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { InventoryHost, KnownHostKey, KnownHostScan } from '../shared/types.ts';
@@ -58,6 +58,28 @@ function identity(type: string, key: string): string {
   return `${type} ${key}`;
 }
 
+const KEY_TYPE_PRIORITY = [
+  'ssh-ed25519',
+  'ecdsa-sha2-nistp256',
+  'ecdsa-sha2-nistp384',
+  'ecdsa-sha2-nistp521',
+  'ssh-rsa',
+];
+
+function preferredIdentity(parsed: ParsedScanLine[]): string | null {
+  for (const type of KEY_TYPE_PRIORITY) {
+    const item = parsed.find((candidate) => candidate.type === type);
+    if (item) return identity(item.type, item.key);
+  }
+  return parsed[0] ? identity(parsed[0].type, parsed[0].key) : null;
+}
+
+function hostPatterns(address: string, port: number): Set<string> {
+  const patterns = new Set<string>([address, `[${address}]:${port}`]);
+  if (port === 22) patterns.add(`[${address}]:22`);
+  return patterns;
+}
+
 async function scanRawLines(host: InventoryHost): Promise<{ parsed: ParsedScanLine[]; address: string; port: number }> {
   if (host.connection !== 'ssh') {
     throw new InputError('ローカル接続のホストにはホスト鍵がありません');
@@ -98,6 +120,7 @@ async function computeKeys(parsed: ParsedScanLine[]): Promise<KnownHostKey[]> {
   return parsed.map((item, index) => {
     const match = /^(\d+)\s+(\S+)\s+/.exec(lines[index] ?? '');
     return {
+      id: identity(item.type, item.key),
       type: item.type,
       fingerprint: match?.[2] ?? '',
       bits: match?.[1] ?? '',
@@ -138,13 +161,40 @@ async function scanWith(host: InventoryHost): Promise<{
 }
 
 export async function scanHostKeys(host: InventoryHost): Promise<KnownHostScan> {
-  const { address, port, keys } = await scanWith(host);
-  return { host: host.name, address, port, keys };
+  const { address, port, keys, parsed } = await scanWith(host);
+  return { host: host.name, address, port, keys, preferredId: preferredIdentity(parsed) };
 }
 
-export async function trustHostKeys(host: InventoryHost): Promise<KnownHostScan> {
-  const { address, port, parsed, keys, trustedSet } = await scanWith(host);
-  const additions = parsed.filter((item) => !trustedSet.has(identity(item.type, item.key)));
+export async function trustHostKeys(
+  host: InventoryHost,
+  selectedIds?: string[],
+): Promise<KnownHostScan> {
+  const { parsed, trustedSet } = await scanWith(host);
+  const knownIds = new Set(parsed.map((item) => identity(item.type, item.key)));
+  let wantedIds: Set<string>;
+  if (selectedIds === undefined) {
+    const preferred = preferredIdentity(parsed);
+    wantedIds = new Set(preferred ? [preferred] : []);
+  } else {
+    wantedIds = new Set(selectedIds);
+  }
+  if (wantedIds.size === 0) {
+    throw new InputError('登録するホスト鍵を選択してください');
+  }
+  for (const id of wantedIds) {
+    if (!knownIds.has(id)) {
+      throw new InputError('選択されたホスト鍵が接続先の鍵と一致しません');
+    }
+  }
+
+  const seen = new Set<string>();
+  const additions = parsed.filter((item) => {
+    const id = identity(item.type, item.key);
+    if (!wantedIds.has(id) || trustedSet.has(id) || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+
   const path = knownHostsPath();
   if (additions.length > 0) {
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
@@ -159,6 +209,50 @@ export async function trustHostKeys(host: InventoryHost): Promise<KnownHostScan>
       mode: 0o600,
     });
   }
-  for (const key of keys) key.trusted = true;
-  return { host: host.name, address, port, keys };
+  return scanHostKeys(host);
+}
+
+export async function removeHostKeys(host: InventoryHost, keyIds: string[]): Promise<KnownHostScan> {
+  if (host.connection !== 'ssh') {
+    throw new InputError('ローカル接続のホストにはホスト鍵がありません');
+  }
+  const wantedIds = new Set(keyIds.map((id) => id.trim()).filter(Boolean));
+  if (wantedIds.size === 0) {
+    throw new InputError('削除するホスト鍵を選択してください');
+  }
+  const address = host.address || host.name;
+  const port = host.port || 22;
+  const patterns = hostPatterns(address, port);
+  const path = knownHostsPath();
+  let raw: string;
+  try {
+    raw = await readFile(path, 'utf8');
+  } catch {
+    throw new InputError('known_hosts に対象のホスト鍵が見つかりません');
+  }
+
+  let removed = 0;
+  const kept: string[] = [];
+  for (const line of raw.split('\n')) {
+    const parsed = parseScanLine(line);
+    if (!parsed) {
+      kept.push(line);
+      continue;
+    }
+    const matchesHost = parsed.hostField.split(',').some((field) => patterns.has(field));
+    if (matchesHost && wantedIds.has(identity(parsed.type, parsed.key))) {
+      removed += 1;
+      continue;
+    }
+    kept.push(line);
+  }
+  if (removed === 0) {
+    throw new InputError(
+      'known_hosts に対象のホスト鍵が見つかりません（ハッシュ形式のエントリは ssh-keygen -R で削除してください）',
+    );
+  }
+  let next = kept.join('\n');
+  if (next !== '' && !next.endsWith('\n')) next += '\n';
+  await writeFile(path, next, { mode: 0o600 });
+  return scanHostKeys(host);
 }

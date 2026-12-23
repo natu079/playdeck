@@ -186,6 +186,7 @@ export interface UpdateDoneEvent {
 }
 
 export interface KnownHostKey {
+  id: string;
   type: string;
   fingerprint: string;
   bits: string;
@@ -197,6 +198,7 @@ export interface KnownHostScan {
   address: string;
   port: number;
   keys: KnownHostKey[];
+  preferredId: string | null;
 }
 
 export interface ImportablePlaybook {
