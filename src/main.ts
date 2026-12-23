@@ -498,6 +498,10 @@ function setBadge(element: HTMLElement, kind: string, label: string): void {
   element.textContent = label;
 }
 
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
 function badgeLabel(status: RunStatus, durationMs: number): string {
   return `${STATUS_LABELS[status] ?? status} · ${formatDuration(durationMs)}`;
 }
@@ -719,7 +723,7 @@ function renderInventory(): void {
 }
 
 function renderGroups(): void {
-  els.groupTotal.textContent = `${inventory.groups.length} groups`;
+  els.groupTotal.textContent = plural(inventory.groups.length, 'group');
   const rows: string[] = [];
   rows.push(`<div class="group-row${selectedGroup === '__all__' ? ' active' : ''}">
     <button type="button" class="group-select" data-select-group="__all__">
@@ -755,7 +759,7 @@ function renderHosts(): void {
       ? inventory.hosts
       : inventory.hosts.filter((host) => host.groups.includes(selectedGroup));
   els.hostsTitle.textContent = selectedGroup === '__all__' ? 'All Hosts' : `Group: ${selectedGroup}`;
-  els.hostsCount.textContent = `${filtered.length} hosts`;
+  els.hostsCount.textContent = plural(filtered.length, 'host');
 
   if (inventory.hosts.length === 0) {
     els.hostList.innerHTML = `<div class="empty-state">
@@ -1052,7 +1056,7 @@ function renderPlaybookList(): void {
           <span class="pb-card-file">playbooks/${escapeHtml(playbook.name)}.yml</span>
         </span>
         <span class="pb-target">${escapeHtml(playbook.target)}</span>
-        <span class="pb-card-meta">${playbook.taskCount} tasks · ${modeLabel} · updated ${escapeHtml(formatTime(playbook.updatedAt))}</span>
+        <span class="pb-card-meta">${plural(playbook.taskCount, 'task')} · ${modeLabel} · updated ${escapeHtml(formatTime(playbook.updatedAt))}</span>
         <span class="pb-card-open" aria-hidden="true">→</span>
       </button>`;
     })
@@ -1085,7 +1089,7 @@ function inventoryTargetOptionsHtml(selected: string, emptyLabel?: string): stri
     for (const group of inventory.groups) {
       const count = inventory.hosts.filter((host) => host.groups.includes(group.name)).length;
       parts.push(
-        `<option value="${escapeHtml(group.name)}">${escapeHtml(group.name)} (${count} hosts)</option>`,
+        `<option value="${escapeHtml(group.name)}">${escapeHtml(group.name)} (${plural(count, 'host')})</option>`,
       );
     }
     parts.push('</optgroup>');
@@ -1117,7 +1121,7 @@ function renderPlaybookTargetOptions(): void {
 
 function describeTarget(target: string): string {
   if (target === 'all') {
-    return `All hosts (all) (${inventory.hosts.length} hosts)`;
+    return `All hosts (all) (${plural(inventory.hosts.length, 'host')})`;
   }
   if (inventory.groups.some((group) => group.name === target)) {
     const hosts = inventory.hosts.filter((host) => host.groups.includes(target));
@@ -1577,7 +1581,7 @@ function renderTasks(): void {
   els.builderHint.textContent =
     tasks.length === 0
       ? 'Click "+ Add Task" to add your first task.'
-      : `${tasks.length} tasks`;
+      : plural(tasks.length, 'task');
 
   renderTaskList();
   renderTaskDetail();
@@ -2044,7 +2048,7 @@ function renderModuleList(): void {
     .join('');
   const more =
     filtered.length > shown.length
-      ? `<div class="module-more-note">${filtered.length - shown.length} more modules. Narrow the list with search.</div>`
+      ? `<div class="module-more-note">${plural(filtered.length - shown.length, 'more module')}. Narrow the list with search.</div>`
       : '';
   els.moduleList.innerHTML = html + more;
 }
@@ -2675,7 +2679,7 @@ async function submitInventoryImport(event: Event): Promise<void> {
     inventory = result.inventory;
     els.inventoryImportDialog.close();
     renderInventory();
-    showToast(`Imported (${result.imported.groups} groups / ${result.imported.hosts} hosts)`);
+    showToast(`Imported (${plural(result.imported.groups, 'group')} / ${plural(result.imported.hosts, 'host')})`);
   } catch (error) {
     showInventoryImportError(errorMessage(error));
   } finally {
@@ -2862,7 +2866,7 @@ function renderRevisionsList(): void {
       const active = rev.id === selectedRevisionId;
       return `<button type="button" class="revision-item${active ? ' active' : ''}" data-revision-id="${escapeHtml(rev.id)}">
         <span class="revision-time">${escapeHtml(formatTime(rev.savedAt))}</span>
-        <span class="revision-meta">${rev.taskCount} tasks · ${rev.mode === 'builder' ? 'Builder' : 'YAML'} · ${escapeHtml(rev.target)}</span>
+        <span class="revision-meta">${plural(rev.taskCount, 'task')} · ${rev.mode === 'builder' ? 'Builder' : 'YAML'} · ${escapeHtml(rev.target)}</span>
       </button>`;
     })
     .join('');
@@ -3454,7 +3458,7 @@ function renderUpdateDialog(): void {
       statusText = 'Up to date';
       statusKind = 'ok';
     } else {
-      statusText = `${updateCheck.behind} updates available`;
+      statusText = `${plural(updateCheck.behind, 'update')} available`;
       statusKind = 'warn';
       if (updateCheck.dirty.length > 0) {
         message = `Uncommitted local changes: ${updateCheck.dirty.join(', ')}`;
